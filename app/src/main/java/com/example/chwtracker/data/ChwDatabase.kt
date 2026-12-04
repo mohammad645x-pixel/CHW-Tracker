@@ -1079,7 +1079,85 @@ abstract class ChwDao {
             check(latest == null || latest.endedAt != null) { "Worker has an open team membership that cannot be replaced" }
             AssignmentTimelineRules.requireValidNewStart(movedAt, latest?.endedAt)
         }
+
         return insertMembershipInternal(TeamMembershipEntity(workerId = workerId, teamId = newTeamId, startedAt = movedAt))
+    }
+
+    @Transaction
+    open suspend fun moveWorkerToTeamWithEvent(workerId: Long, newTeamId: Long, movedAt: Long): Long {
+        val worker = checkNotNull(getWorkerById(workerId)) { "Worker does not exist" }
+        check(worker.archivedAt == null) { "Archived workers cannot change teams" }
+        val target = checkNotNull(getActiveTeamById(newTeamId)) { "Select an active team" }
+        val previous = getPrimaryMembership(workerId)
+        check(previous?.teamId != newTeamId) { "Worker is already in this primary team" }
+        val id = moveWorkerToTeam(workerId, newTeamId, movedAt)
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "WORKER_TEAM_CHANGED", occurredAt = movedAt, relatedType = "WORKER",
+            relatedId = workerId, workerId = workerId, teamId = newTeamId,
+            beforeJson = previous?.let { JSONObject().put("teamId", it.teamId).toString() },
+            afterJson = JSONObject().put("teamId", target.id).put("teamName", target.name).toString()
+        ))
+        return id
+    }
+
+    @Transaction
+    open suspend fun updateWorkerProfile(workerId: Long, fullName: String, jobTitle: WorkerJobTitle, updatedAt: Long) {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(updatedAt)
+        val worker = checkNotNull(getWorkerById(workerId)) { "Worker does not exist" }
+        check(worker.archivedAt == null) { "Archived workers cannot be edited" }
+        val cleanName = com.example.chwtracker.domain.WorkforceRules.validateWorkerName(fullName)
+        updateWorkerInternal(worker.copy(fullName = cleanName, jobTitle = jobTitle))
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "WORKER_PROFILE_UPDATED", occurredAt = updatedAt, relatedType = "WORKER",
+            relatedId = workerId, workerId = workerId,
+            beforeJson = JSONObject().put("fullName", worker.fullName).put("jobTitle", worker.jobTitle.name).toString(),
+            afterJson = JSONObject().put("fullName", cleanName).put("jobTitle", jobTitle.name).toString()
+        ))
+    }
+
+    @Transaction
+    open suspend fun renameTeam(teamId: Long, name: String, updatedAt: Long) {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(updatedAt)
+        val team = checkNotNull(getActiveTeamById(teamId)) { "Team does not exist or is archived" }
+        val cleanName = com.example.chwtracker.domain.WorkforceRules.validateTeamName(name)
+        check(!activeTeamNameExists(cleanName, teamId)) { "Another active team already uses this name" }
+        updateTeamInternal(team.copy(name = cleanName))
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "TEAM_RENAMED", occurredAt = updatedAt, relatedType = "TEAM", relatedId = teamId,
+            beforeJson = JSONObject().put("name", team.name).toString(),
+            afterJson = JSONObject().put("name", cleanName).toString()
+        ))
+    }
+
+    @Transaction
+    open suspend fun archiveTeam(teamId: Long, archivedAt: Long) {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(archivedAt)
+        val team = checkNotNull(getActiveTeamById(teamId)) { "Team does not exist or is already archived" }
+        check(countActiveTeamMembers(teamId) == 0) { "Move all workers to another team before archiving this team" }
+        updateTeamInternal(team.copy(archivedAt = archivedAt))
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "TEAM_ARCHIVED", occurredAt = archivedAt, relatedType = "TEAM", relatedId = teamId,
+            beforeJson = JSONObject().put("name", team.name).toString()
+        ))
+    }
+
+    @Transaction
+    open suspend fun archiveWorker(workerId: Long, archivedAt: Long) {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(archivedAt)
+        val worker = checkNotNull(getWorkerById(workerId)) { "Worker does not exist" }
+        check(worker.archivedAt == null) { "Worker is already archived" }
+        check(getActiveAssignment(workerId) == null) { "Transfer or close the worker's active assignment before archiving" }
+        check(getActiveWorkGroupMembership(workerId) == null) { "Remove the worker from the active work group before archiving" }
+        val membership = getPrimaryMembership(workerId)
+        if (membership != null) {
+            check(closeMembership(membership.id, archivedAt) == 1) { "Primary team membership changed" }
+        }
+        updateWorkerInternal(worker.copy(archivedAt = archivedAt))
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "WORKER_ARCHIVED", occurredAt = archivedAt, relatedType = "WORKER",
+            relatedId = workerId, workerId = workerId, teamId = membership?.teamId,
+            beforeJson = JSONObject().put("fullName", worker.fullName).put("workerCode", worker.workerCode).toString()
+        ))
     }
 
     // Workforce master data and immutable operational history.
@@ -1109,6 +1187,9 @@ abstract class ChwDao {
 
     @Query("SELECT * FROM teams WHERE id = :teamId AND archivedAt IS NULL LIMIT 1")
     abstract suspend fun getActiveTeamById(teamId: Long): TeamEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM teams WHERE archivedAt IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(:name)) AND id != :exceptId)")
+    protected abstract suspend fun activeTeamNameExists(name: String, exceptId: Long): Boolean
 
     @Query("SELECT * FROM teams WHERE archivedAt IS NULL ORDER BY name COLLATE NOCASE")
     abstract suspend fun getActiveTeams(): List<TeamEntity>

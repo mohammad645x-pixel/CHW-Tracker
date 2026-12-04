@@ -480,7 +480,7 @@ abstract class ChwDao {
     open suspend fun updateExistingProjectFromWorkbook(
         draft: ProjectImportDraft,
         updatedAt: Long,
-        confirmEquipmentMoves: Boolean
+        confirmedEquipmentMoves: List<String>
     ): Long {
         require(updatedAt >= 0) { "Update timestamp cannot be negative" }
         require(ProjectImportValidator().validate(draft).isValid) { "Workbook validation failed; no data was changed." }
@@ -591,12 +591,16 @@ abstract class ChwDao {
                 require(old.equipmentType == type || !hasServiceEquipmentExecutionHistory(old.id)) { "Equipment type change is blocked because " + old.equipmentName + " has execution history" }
                 if (old.zoneLocationId != zoneId) {
                     moves += old.equipmentName
-                    require(confirmEquipmentMoves) { "Equipment moves require explicit confirmation: " + moves.joinToString() }
                     insertActivityEvent(ActivityEventEntity(eventType = "SERVICE_EQUIPMENT_MOVED", occurredAt = updatedAt, relatedType = "SERVICE_EQUIPMENT", relatedId = old.id, locationId = zoneId, beforeJson = "{\"zoneLocationId\":" + old.zoneLocationId + "}", afterJson = "{\"zoneLocationId\":" + zoneId + "}", note = "Equipment location updated from Excel workbook"))
                 }
                 val description = row.description.orEmpty().trim()
                 if (old.zoneLocationId != zoneId || old.description != description || old.equipmentType != type) updateServiceEquipmentInternal(old.copy(zoneLocationId = zoneId, description = description, equipmentType = type))
             }
+        }
+        val actualMoves = moves.distinct().sorted()
+        val approvedMoves = confirmedEquipmentMoves.map { it.trim() }.distinct().sorted()
+        require(actualMoves == approvedMoves) {
+            "Equipment move preview is out of date. Review the latest preview before applying this update."
         }
         insertActivityEvent(ActivityEventEntity(eventType = "PROJECT_UPDATED_FROM_XLSX", occurredAt = updatedAt, relatedType = "PROJECT", relatedId = project.id, beforeJson = "{\"projectName\":\"" + project.name + "\"}", afterJson = "{\"projectName\":\"" + draft.projectName.trim() + "\",\"projectCode\":\"" + code + "\"}", note = "Workbook update; omitted rows were preserved"))
         return project.id

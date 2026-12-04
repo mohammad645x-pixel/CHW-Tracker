@@ -184,3 +184,13 @@ The active work-stage DAO now enforces the confirmed FCU sequence at the persist
 Worker task transfers and primary-team moves now also check the most recent closed record when there is no active record. A new interval cannot be inserted with a start timestamp earlier than the previous interval's end. This closes a gap where a backdated assignment could overlap historical work even though no assignment was currently open. The checks remain transactional and preserve the closed history rows.
 
 The assignment interval rule is also extracted into the pure domain component `AssignmentTimelineRules` and covered by JVM tests for exact handoff boundaries, valid later starts, negative timestamps, and rejected overlaps. The transactional DAO calls this same tested rule for task transfers, new assignments, and primary-team membership changes.
+
+### Service equipment persistence and workflow linkage
+
+- Service equipment is stored separately from residential unit FCUs in `service_equipment`.
+- Each record belongs to one project and one service Part/Zone. Equipment identifiers are human-readable text, normalized with `Locale.ROOT`, and unique per project (including archived identifiers so historical references cannot be accidentally reused).
+- Supported inventory types are FCU, FAHU and AHU. Only FCU equipment receives the existing FCU work workflow; FAHU/AHU remain inventory-only.
+- `work_items.serviceEquipmentId` is nullable and references service equipment. Existing `fcuId` remains the residential-unit reference; a work item must use exactly one FCU reference for FCU work and neither for Pipe work.
+- The explicit Room 1→2 migration creates the equipment table and adds the nullable work-item reference. Existing work items, stage records and handover history are retained.
+- The Service Area screen provides project → service level → Part/Zone navigation, equipment registration, equipment listing, stage progress and consultant handover history. Service-zone FCUs use the same stage catalog and handover rules as residential FCUs.
+- The older `data.local.ChwAppDatabase` remains separate and is not migrated or removed by this change.

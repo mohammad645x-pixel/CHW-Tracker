@@ -264,6 +264,16 @@ abstract class ChwDao {
 
     @Query("SELECT * FROM project_import_identities WHERE projectId = :projectId LIMIT 1")
     abstract suspend fun getProjectImportIdentity(projectId: Long): ProjectImportIdentityEntity?
+    @Query("SELECT * FROM projects WHERE id = :projectId AND archivedAt IS NULL LIMIT 1")
+    abstract suspend fun getProjectById(projectId: Long): ProjectEntity?
+    @Update abstract suspend fun updateProjectInternal(project: ProjectEntity)
+    @Update abstract suspend fun updateLocationInternal(location: LocationEntity)
+    @Update abstract suspend fun updateUnitRoomInternal(room: UnitRoomEntity)
+    @Update abstract suspend fun updateUnitFcuInternal(fcu: UnitFcuEntity)
+    @Update abstract suspend fun updateServiceEquipmentInternal(equipment: ServiceEquipmentEntity)
+    @Query("SELECT EXISTS(SELECT 1 FROM work_items wi INNER JOIN work_stage_executions ws ON ws.workItemId = wi.id WHERE wi.serviceEquipmentId = :equipmentId)")
+    abstract suspend fun hasServiceEquipmentExecutionHistory(equipmentId: Long): Boolean
+
 
     /**
      * Creates a validated workbook as one atomic project transaction. No operational
@@ -368,6 +378,132 @@ abstract class ChwDao {
             ActivityEventEntity(eventType = "PROJECT_IMPORTED", occurredAt = importedAt, relatedType = "PROJECT", relatedId = projectId, afterJson = """{"projectCode":"${projectCode}","templateVersion":${draft.templateVersion},"units":${draft.units.size},"unitFcus":${draft.unitFcus.size},"serviceEquipment":${draft.serviceEquipment.size}}""", note = "Project created from validated XLSX workbook")
         )
         return projectId
+    }
+
+
+    /**
+     * History-preserving workbook update. Omitted rows are retained, never deleted.
+     * Existing FCU identities are retained; new FCUs can be appended. Equipment moves
+     * require explicit confirmation and are recorded in the activity log.
+     */
+    @Transaction
+    open suspend fun updateExistingProjectFromWorkbook(
+        draft: ProjectImportDraft,
+        updatedAt: Long,
+        confirmEquipmentMoves: Boolean
+    ): Long {
+        require(updatedAt >= 0) { "Update timestamp cannot be negative" }
+        require(ProjectImportValidator().validate(draft).isValid) { "Workbook validation failed; no data was changed." }
+        fun norm(value: String) = value.trim().lowercase(java.util.Locale.ROOT)
+        val code = draft.projectCode.trim()
+        val identity = checkNotNull(getProjectImportIdentityByCode(norm(code))) { "No imported project matches ProjectCode " + code }
+        val project = checkNotNull(getProjectById(identity.projectId)) { "Project is archived or unavailable" }
+        val areas = getSiteAreas(project.id)
+        val serviceArea = checkNotNull(areas.firstOrNull { it.type == AreaType.SERVICE }) { "Service Area is missing" }
+        val residentialArea = checkNotNull(areas.firstOrNull { it.type == AreaType.RESIDENTIAL }) { "Residential Area is missing" }
+        updateProjectInternal(project.copy(name = draft.projectName.trim()))
+        updateProjectImportIdentityInternal(identity.copy(description = draft.description.orEmpty().trim()))
+
+        val serviceLevels = mutableMapOf<String, Long>()
+        val roots = getAreaRoots(serviceArea.id)
+        draft.serviceLevels.forEach { row ->
+            val key = norm(row.code)
+            val old = roots.firstOrNull { norm(it.code) == key && it.type == LocationType.SERVICE_LEVEL }
+            val id = if (old == null) insertLocationInternal(LocationEntity(siteAreaId = serviceArea.id, type = LocationType.SERVICE_LEVEL, code = row.code.trim(), displayName = row.name.trim(), createdAt = updatedAt))
+                else { if (old.displayName != row.name.trim()) updateLocationInternal(old.copy(displayName = row.name.trim())); old.id }
+            serviceLevels[key] = id
+        }
+        val zoneIds = mutableMapOf<Pair<String, String>, Long>()
+        draft.serviceZones.forEach { row ->
+            val parent = checkNotNull(serviceLevels[norm(row.serviceLevelCode)]) { "Unknown service level " + row.serviceLevelCode }
+            val old = getLocationChildren(parent).firstOrNull { norm(it.code) == norm(row.zoneCode) && it.type == LocationType.ZONE }
+            val id = if (old == null) insertLocationInternal(LocationEntity(siteAreaId = serviceArea.id, parentLocationId = parent, type = LocationType.ZONE, code = row.zoneCode.trim(), displayName = row.name.trim(), createdAt = updatedAt))
+                else { if (old.displayName != row.name.trim()) updateLocationInternal(old.copy(displayName = row.name.trim())); old.id }
+            zoneIds[norm(row.serviceLevelCode) to norm(row.zoneCode)] = id
+        }
+
+        val towerIds = mutableMapOf<String, Long>()
+        val towerRoots = getAreaRoots(residentialArea.id)
+        draft.towers.forEach { row ->
+            val key = norm(row.code)
+            val old = towerRoots.firstOrNull { norm(it.code) == key && it.type == LocationType.TOWER }
+            val id = if (old == null) insertLocationInternal(LocationEntity(siteAreaId = residentialArea.id, type = LocationType.TOWER, code = row.code.trim(), displayName = row.name.trim(), createdAt = updatedAt))
+                else { if (old.displayName != row.name.trim()) updateLocationInternal(old.copy(displayName = row.name.trim())); old.id }
+            towerIds[key] = id
+        }
+        val floorIds = mutableMapOf<Pair<String, Int>, Long>()
+        draft.floors.forEach { row ->
+            val towerId = checkNotNull(towerIds[norm(row.towerCode)]) { "Unknown tower " + row.towerCode }
+            val floorCode = "F%02d".format(row.floorNumber)
+            val old = getLocationChildren(towerId).firstOrNull { norm(it.code) == norm(floorCode) && it.type == LocationType.FLOOR }
+            val display = row.name?.takeIf { it.isNotBlank() }?.trim() ?: "Floor " + row.floorNumber
+            val id = if (old == null) insertLocationInternal(LocationEntity(siteAreaId = residentialArea.id, parentLocationId = towerId, type = LocationType.FLOOR, code = floorCode, displayName = display, createdAt = updatedAt))
+                else { if (old.displayName != display) updateLocationInternal(old.copy(displayName = display)); old.id }
+            floorIds[norm(row.towerCode) to row.floorNumber] = id
+        }
+
+        val fcuRows = draft.unitFcus.groupBy { Triple(norm(it.towerCode), it.floorNumber, norm(it.unitCode)) }
+        draft.units.forEach { row ->
+            val towerKey = norm(row.towerCode)
+            val floorId = checkNotNull(floorIds[towerKey to row.floorNumber]) { "Unknown floor for unit " + row.unitCode }
+            val unitType = if (row.unitType == ImportedUnitType.APARTMENT) UnitType.APARTMENT else UnitType.TOWNHOUSE
+            val locType = if (unitType == UnitType.APARTMENT) LocationType.APARTMENT else LocationType.TOWNHOUSE
+            val oldLoc = getLocationChildren(floorId).firstOrNull { norm(it.code) == norm(row.unitCode) && it.type == locType }
+            val locationId = oldLoc?.id ?: insertLocationInternal(LocationEntity(siteAreaId = residentialArea.id, parentLocationId = floorId, type = locType, code = row.unitCode.trim(), displayName = row.unitCode.trim(), createdAt = updatedAt))
+            val rows = fcuRows[Triple(towerKey, row.floorNumber, norm(row.unitCode))].orEmpty()
+            val config = getUnitConfiguration(locationId)
+            if (config == null) {
+                val unitId = insertUnitConfiguration(UnitConfigurationEntity(locationId = locationId, unitType = unitType, createdAt = updatedAt))
+                rows.forEach { f ->
+                    val roomId = insertUnitRoom(UnitRoomEntity(unitId = unitId, roomKey = f.roomKey.trim(), displayName = f.roomName.trim(), isCustomName = unitType == UnitType.TOWNHOUSE))
+                    insertUnitFcu(UnitFcuEntity(unitId = unitId, roomId = roomId, label = f.fcuLabel?.takeIf { it.isNotBlank() }?.trim() ?: f.roomName.trim() + " FCU"))
+                }
+            } else {
+                require(config.unitType == unitType) { "Unit type change is blocked for existing unit " + row.unitCode }
+                val rooms = getUnitRooms(config.id).associateBy { norm(it.roomKey) }
+                val fcus = getUnitFcus(config.id).associateBy { it.roomId }
+                rows.forEach { f ->
+                    val oldRoom = rooms[norm(f.roomKey)]
+                    if (oldRoom == null) {
+                        val roomId = insertUnitRoom(UnitRoomEntity(unitId = config.id, roomKey = f.roomKey.trim(), displayName = f.roomName.trim(), isCustomName = unitType == UnitType.TOWNHOUSE))
+                        insertUnitFcu(UnitFcuEntity(unitId = config.id, roomId = roomId, label = f.fcuLabel?.takeIf { it.isNotBlank() }?.trim() ?: f.roomName.trim() + " FCU"))
+                    } else {
+                        if (oldRoom.displayName != f.roomName.trim()) updateUnitRoomInternal(oldRoom.copy(displayName = f.roomName.trim()))
+                        fcus[oldRoom.id]?.let { oldFcu ->
+                            val label = f.fcuLabel?.takeIf { it.isNotBlank() }?.trim() ?: f.roomName.trim() + " FCU"
+                            if (oldFcu.label != label) updateUnitFcuInternal(oldFcu.copy(label = label))
+                        }
+                    }
+                }
+            }
+        }
+
+        val equipment = getServiceEquipment(project.id).associateBy { it.normalizedName }
+        val moves = mutableListOf<String>()
+        draft.serviceEquipment.forEach { row ->
+            val zoneId = checkNotNull(zoneIds[norm(row.serviceLevelCode) to norm(row.zoneCode)]) { "Unknown equipment zone " + row.zoneCode }
+            val normalized = ServiceEquipmentRules.normalizeName(row.equipmentName)
+            val type = when (row.equipmentType) {
+                ImportedEquipmentType.FCU -> ServiceEquipmentType.FCU
+                ImportedEquipmentType.FAHU -> ServiceEquipmentType.FAHU
+                ImportedEquipmentType.AHU -> ServiceEquipmentType.AHU
+            }
+            val old = equipment[normalized.normalizedName]
+            if (old == null) {
+                insertServiceEquipmentInternal(ServiceEquipmentEntity(projectId = project.id, equipmentName = normalized.displayName, normalizedName = normalized.normalizedName, equipmentType = type, zoneLocationId = zoneId, description = row.description.orEmpty().trim(), createdAt = updatedAt))
+            } else {
+                require(old.equipmentType == type || !hasServiceEquipmentExecutionHistory(old.id)) { "Equipment type change is blocked because " + old.equipmentName + " has execution history" }
+                if (old.zoneLocationId != zoneId) {
+                    moves += old.equipmentName
+                    require(confirmEquipmentMoves) { "Equipment moves require explicit confirmation: " + moves.joinToString() }
+                    insertActivityEvent(ActivityEventEntity(eventType = "SERVICE_EQUIPMENT_MOVED", occurredAt = updatedAt, relatedType = "SERVICE_EQUIPMENT", relatedId = old.id, locationId = zoneId, beforeJson = "{\"zoneLocationId\":" + old.zoneLocationId + "}", afterJson = "{\"zoneLocationId\":" + zoneId + "}", note = "Equipment location updated from Excel workbook"))
+                }
+                val description = row.description.orEmpty().trim()
+                if (old.zoneLocationId != zoneId || old.description != description || old.equipmentType != type) updateServiceEquipmentInternal(old.copy(zoneLocationId = zoneId, description = description, equipmentType = type))
+            }
+        }
+        insertActivityEvent(ActivityEventEntity(eventType = "PROJECT_UPDATED_FROM_XLSX", occurredAt = updatedAt, relatedType = "PROJECT", relatedId = project.id, beforeJson = "{\"projectName\":\"" + project.name + "\"}", afterJson = "{\"projectName\":\"" + draft.projectName.trim() + "\",\"projectCode\":\"" + code + "\"}", note = "Workbook update; omitted rows were preserved"))
+        return project.id
     }
 
     @Insert(onConflict = OnConflictStrategy.ABORT)

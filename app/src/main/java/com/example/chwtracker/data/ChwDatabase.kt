@@ -1278,13 +1278,28 @@ abstract class ChwDao {
     /** Transfers one worker immediately; the old assignment is closed, never completed. */
     @Transaction
     open suspend fun transferWorkerWithEvent(workerId: Long, newAssignment: WorkerAssignmentEntity, transferredAt: Long): Long {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(transferredAt)
+        val worker = checkNotNull(getWorkerById(workerId)) { "Worker does not exist" }
+        check(worker.archivedAt == null) { "Archived workers cannot be assigned" }
+        require(newAssignment.workerId == workerId && newAssignment.startedAt == transferredAt) {
+            "Transfer assignment must match the worker and transfer timestamp"
+        }
+        val targetGroupId = newAssignment.workGroupId
+        if (targetGroupId != null) {
+            check(getActiveWorkGroups().any { it.id == targetGroupId }) { "Target work group is not active" }
+        }
         val old = getActiveAssignment(workerId)
         val newId = transferWorker(workerId, newAssignment, transferredAt)
         old?.let { previous ->
             val oldGroupMember = getActiveWorkGroupMembership(workerId)
             if (oldGroupMember != null && oldGroupMember.workGroupId == previous.workGroupId) {
-                closeWorkGroupMember(oldGroupMember.id, transferredAt)
+                check(closeWorkGroupMember(oldGroupMember.id, transferredAt) == 1) { "Previous group membership changed" }
             }
+        }
+        if (targetGroupId != null) {
+            insertWorkGroupMemberInternal(WorkGroupMemberEntity(
+                workGroupId = targetGroupId, workerId = workerId, startedAt = transferredAt
+            ))
         }
         insertActivityEvent(ActivityEventEntity(
             eventType = "WORKER_ASSIGNMENT_TRANSFERRED", occurredAt = transferredAt,

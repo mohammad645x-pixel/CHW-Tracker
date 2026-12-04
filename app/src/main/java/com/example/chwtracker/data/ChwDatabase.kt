@@ -16,6 +16,7 @@ import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Update
 import com.example.chwtracker.domain.AssignmentTimelineRules
+import com.example.chwtracker.domain.ServiceEquipmentRules
 
 /** Persisted domain values. Keep these stable; changing a stored name requires a migration. */
 enum class AreaType { SERVICE, RESIDENTIAL }
@@ -211,6 +212,9 @@ abstract class ChwDao {
     @Query("SELECT * FROM service_equipment WHERE id = :equipmentId AND archivedAt IS NULL LIMIT 1")
     abstract suspend fun getServiceEquipmentById(equipmentId: Long): ServiceEquipmentEntity?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM service_equipment WHERE projectId = :projectId AND normalizedName = :normalizedName)")
+    abstract suspend fun hasEquipmentName(projectId: Long, normalizedName: String): Boolean
+
     @Query("SELECT sa.projectId FROM locations l INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE l.id = :locationId LIMIT 1")
     abstract suspend fun getProjectIdForLocation(locationId: Long): Long?
 
@@ -218,18 +222,16 @@ abstract class ChwDao {
     open suspend fun registerServiceEquipment(projectId: Long, zoneLocationId: Long, equipmentName: String, equipmentType: ServiceEquipmentType, description: String, createdAt: Long): Long {
         require(projectId > 0 && zoneLocationId > 0) { "A valid project and service zone are required" }
         require(createdAt >= 0) { "Creation time cannot be negative" }
-        val cleanName = equipmentName.trim()
-        require(cleanName.isNotEmpty()) { "Equipment name cannot be blank" }
+        val name = ServiceEquipmentRules.normalizeName(equipmentName)
         val zone = checkNotNull(getLocation(zoneLocationId)) { "Service zone does not exist" }
         require(zone.type == LocationType.ZONE) { "Service equipment must be assigned to a Part/Zone" }
         require(getProjectIdForLocation(zoneLocationId) == projectId) { "Service zone does not belong to the selected project" }
-        val normalized = cleanName.lowercase(java.util.Locale.ROOT)
-        require(getServiceEquipment(projectId).none { it.normalizedName == normalized }) { "Equipment name already exists in this project" }
+        check(!hasEquipmentName(projectId, name.normalizedName)) { "Equipment name already exists in this project" }
         return insertServiceEquipmentInternal(
             ServiceEquipmentEntity(
                 projectId = projectId,
-                equipmentName = cleanName,
-                normalizedName = normalized,
+                equipmentName = name.displayName,
+                normalizedName = name.normalizedName,
                 equipmentType = equipmentType,
                 zoneLocationId = zoneLocationId,
                 description = description.trim(),

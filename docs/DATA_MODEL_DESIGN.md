@@ -1,0 +1,97 @@
+# CHW Tracker — Data Model Design (Review Baseline)
+
+Status: Proposed logical model, derived from PRODUCT_SPEC.md.
+This is a design document, not an applied Room migration. No production database schema is changed by this commit.
+
+## Design principles
+1. Preserve history: assignments, memberships, attendance, plan snapshots, consultant decisions, alerts, and activity events are append-only records or explicitly closed records.
+2. Separate master data from execution: a unit's configured rooms/FCUs are not the same as its work progress.
+3. Separate location readiness, priority, execution status, and numeric execution order.
+4. Use stable primary keys and foreign keys. Human-readable worker/unit codes are not database primary keys.
+5. Store timestamps as UTC epoch milliseconds; render them in the device's local timezone.
+6. Use Room transactions for multi-row operations such as worker transfer, plan finalization, and consultant handover.
+7. Do not cascade-delete historical execution records when a worker, team, or location is archived.
+8. Do not hard-code apartment counts, apartment identifiers, worker roster, or progress.
+
+## Proposed entities and relationships
+
+### Project and location hierarchy
+- Project: project identity and basic configuration.
+- SiteArea: Service Area or Residential Area.
+- Location: hierarchical node with types SERVICE_LEVEL, ZONE, TOWER, FLOOR, UNIT. Parent-child relation represents the actual structure.
+  - Service branch: Ground Floor / Podium 01 / Podium 02 -> Part 01..15 (each Part is a Zone).
+  - Residential branch: Tower -> Floor -> Apartment or Townhouse.
+  - Tower/floor/unit counts and displayed codes are operator-entered; no assumption of equal counts.
+- UnitConfiguration: unit type and configured copyable setup.
+- UnitFcu: one configured FCU per selected apartment room; Townhouse room labels are free text.
+- Copying a unit creates new configuration rows with new IDs. No execution history, team/worker assignment, handover, or completion record is copied.
+
+### Workforce
+- Worker: stable Worker ID (unique), name, job title, active/archive state.
+- Team: team identity and active/archive state.
+- TeamMembership: worker, team, start timestamp, end timestamp; at most one open primary-team membership per worker.
+- WorkGroup: temporary operational grouping; no leader/responsible-worker field.
+- WorkGroupMember: worker membership in a temporary group with start/end timestamps.
+- WorkerAssignment: worker, work group, task/location/stage, start/end timestamps. Enforce no overlapping active assignments for one worker.
+- A transfer closes the old assignment and opens the new one in one database transaction. It never marks the old task complete.
+
+### Work definition and execution
+- WorkType: PIPE_WORK or FCU_WORK.
+- WorkStageDefinition: named stages and ordering/dependency metadata, maintained separately from execution records.
+- WorkItem: a concrete work scope for a location (pipe scope or a particular FCU scope).
+- WorkStageExecution: one execution record per work item/stage with state, started/completed timestamps, and operator notes.
+- LocationControl: readiness, priority, numeric execution order, and location-level status only if the confirmed status scope is location-level. Stage/work-item status remains separately represented.
+- Do not encode unresolved dependencies as hard constraints until the owner confirms the rules.
+
+### Planning and attendance
+- DailyPlan: plan date and lifecycle (draft/original/finalized).
+- PlannedAssignment: planned group, workers/positions, location, work item, and stage.
+- PlanRevision or immutable PlanSnapshot: preserves the original previous-day plan and the actual morning execution plan.
+- Attendance: one present/absent record per worker per work date.
+- An absent worker remains an unfilled planned position until the operator edits the actual plan. The app must not automatically replace them.
+- During-day reassignment closes/opens assignment intervals and records the event. Incomplete work remains open for next-day planning.
+
+### Consultant handovers
+- ConsultantHandover: work scope, handover kind, submitted timestamp, decision state (pending/approved/rejected), decision timestamp, notes.
+- ConsultantHandover records are separate from stage completion. A stage being marked complete by the operator is not the same as consultant approval.
+- Pipe first handover must reference the whole pipe scope for one Apartment/Zone, not a partial subset.
+- FCU handovers are individually recorded for FCU Installation, Valve Package, and Insulation.
+- The second pressure-test scope remains configurable/unresolved until confirmed; do not enforce per-FCU or whole-unit assumptions.
+
+### Alerts and audit
+- ActionAlert: alert type, related entity references, created/resolved timestamps, active/resolved state. Resolution closes the alert; it does not delete it. Recurrence creates a new alert row.
+- ActivityEvent: immutable event type, timestamp, actor (the sole operator), related worker/team/location/task, and before/after values where applicable.
+- Alert and activity records must remain queryable after master data is archived.
+
+### Reporting
+Reports are generated from persisted operational records, not from mutable summary counters.
+- Daily: attendance, plan snapshots, assignments, completed stages.
+- Worker: assignment and movement history.
+- Team: team and group activity history.
+- Location: readiness, priority, work progress by tower/floor/unit or Zone.
+- Consultant: pending/approved/rejected handovers.
+- PDF output is English-only.
+
+## Important integrity constraints
+- Unique Worker ID.
+- Unique unit identifier within its parent floor (or configured project-wide uniqueness if drawings require it; confirm before final constraint).
+- Unique FCU room key within a unit; Apartments use the fixed five-room catalog, Townhouses use operator-entered room labels.
+- One open primary team membership per worker.
+- One open active assignment per worker at a time; transfer closes the previous assignment before opening another.
+- One attendance record per worker per work date.
+- No deletion of historical assignments, attendance, snapshots, handovers, alerts, or activity events through normal UI.
+- All multi-record operations use database transactions.
+- Use explicit Room migrations; never destructive migration or automatic database reset.
+
+## Decisions still required before final schema enforcement
+1. Whether unit codes must be unique only within a floor or across the entire project.
+2. Exact status scope: whole location, work item, stage, or a combination.
+3. Exact second pressure-test scope after Valve Package installation.
+4. Exact order/dependency rules for pipe painting, insulation, and consultant acceptance.
+5. Whether Service Area Zones use exactly the same pipe/FCU workflow as residential units.
+
+## Implementation sequence
+1. Add Room entities, DAO interfaces, and database migrations for master data and history.
+2. Add transactional domain operations and unit tests for transfer, assignment conflict, attendance, plan snapshots, unit copy, and handover.
+3. Connect UI screens only after persistence behavior and constraints are tested.
+4. Validate on a physical Android device; CI compilation alone is not sufficient.

@@ -196,6 +196,40 @@ abstract class ChwDao {
     @Query("SELECT * FROM locations WHERE parentLocationId = :parentId ORDER BY code COLLATE NOCASE")
     abstract suspend fun getLocationChildren(parentId: Long): List<LocationEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM locations WHERE parentLocationId = :parentId AND code = :code AND archivedAt IS NULL)")
+    abstract suspend fun hasActiveChildCode(parentId: Long, code: String): Boolean
+
+    /** Adds a real drawing unit under a configured floor, without generating its identifier. */
+    @Transaction
+    open suspend fun createUnitLocation(
+        floorId: Long,
+        unitType: UnitType,
+        unitCode: String,
+        createdAt: Long
+    ): Long {
+        val normalizedCode = unitCode.trim()
+        require(normalizedCode.isNotEmpty()) { "Unit identifier cannot be blank" }
+        require(createdAt >= 0) { "Creation time cannot be negative" }
+        val floor = checkNotNull(getLocation(floorId)) { "Floor does not exist" }
+        require(floor.type == LocationType.FLOOR) { "Units can only be added under a floor" }
+        val floorNumber = floor.code.removePrefix("F").toIntOrNull()
+            ?: throw IllegalArgumentException("Floor code is invalid")
+        val expectedType = if (floorNumber <= 2) UnitType.TOWNHOUSE else UnitType.APARTMENT
+        require(unitType == expectedType) { "This floor only accepts $expectedType units" }
+        require(!hasActiveChildCode(floorId, normalizedCode)) { "This unit identifier already exists on this floor" }
+
+        return insertLocationInternal(
+            LocationEntity(
+                siteAreaId = floor.siteAreaId,
+                parentLocationId = floorId,
+                type = if (unitType == UnitType.APARTMENT) LocationType.APARTMENT else LocationType.TOWNHOUSE,
+                code = normalizedCode,
+                displayName = normalizedCode,
+                createdAt = createdAt
+            )
+        )
+    }
+
     /** Creates the confirmed site hierarchy in one transaction; unit numbers remain operator-entered. */
     @Transaction
     open suspend fun createProjectStructure(projectName: String, createdAt: Long): Long {

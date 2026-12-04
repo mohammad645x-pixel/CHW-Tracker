@@ -1259,6 +1259,16 @@ abstract class ChwDao {
         check(targetLocation.type in setOf(LocationType.ZONE, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
             "Assignments must target a Part/Zone, Apartment or Townhouse"
         }
+        val allowedStages = if (workType == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES else WorkTrackingRepository.FCU_STAGES
+        require(stageKey.trim() in allowedStages) { "Selected stage does not belong to the chosen work type" }
+        if (workType == WorkType.FCU) {
+            val hasConfiguredFcu = when (targetLocation.type) {
+                LocationType.ZONE -> getServiceEquipmentForZone(locationId).any { it.equipmentType == ServiceEquipmentType.FCU }
+                LocationType.APARTMENT, LocationType.TOWNHOUSE -> getUnitConfiguration(locationId)?.let { getUnitFcus(it.id).isNotEmpty() } == true
+                else -> false
+            }
+            check(hasConfiguredFcu) { "This location has no configured FCU work scopes" }
+        }
         workerIds.forEach { id ->
             val worker = checkNotNull(getWorkerById(id)) { "Worker $id does not exist" }
             check(worker.archivedAt == null) { "Archived workers cannot be assigned" }

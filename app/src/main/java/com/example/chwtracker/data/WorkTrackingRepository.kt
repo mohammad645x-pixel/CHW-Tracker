@@ -2,7 +2,8 @@ package com.example.chwtracker.data
 
 data class UnitWorkTracking(
     val pipeStages: List<WorkStageExecutionEntity>,
-    val fcuStages: Map<Long, List<WorkStageExecutionEntity>>
+    val fcuStages: Map<Long, List<WorkStageExecutionEntity>>,
+    val fcuLabels: Map<Long, String>
 )
 
 /**
@@ -43,7 +44,8 @@ class WorkTrackingRepository(private val dao: ChwDao) {
             createdAt = now
         )
         val pipeStages = dao.getWorkStages(pipeWorkId)
-        val fcuStages = dao.getUnitFcus(configuration.id).associate { fcu ->
+        val fcus = dao.getUnitFcus(configuration.id)
+        val fcuStages = fcus.associate { fcu ->
             val workId = dao.ensureWorkItem(
                 locationId = locationId,
                 workType = WorkType.FCU,
@@ -54,7 +56,7 @@ class WorkTrackingRepository(private val dao: ChwDao) {
             )
             fcu.id to dao.getWorkStages(workId)
         }
-        return UnitWorkTracking(pipeStages, fcuStages)
+        return UnitWorkTracking(pipeStages, fcuStages, fcus.associate { it.id to it.label })
     }
 
     suspend fun updateStage(stage: WorkStageExecutionEntity, status: ExecutionStatus, changedAt: Long) {

@@ -178,3 +178,7 @@ The active work-stage DAO now enforces the confirmed FCU sequence at the persist
   - Valve Package → Valve Package Installation
   - FCU Insulation → FCU Insulation
 - Valve Package handover additionally retains the approved Pipe Scope prerequisite. These checks run in the DAO transaction, not only in the UI.
+
+### Assignment timeline integrity
+
+Worker task transfers and primary-team moves now also check the most recent closed record when there is no active record. A new interval cannot be inserted with a start timestamp earlier than the previous interval's end. This closes a gap where a backdated assignment could overlap historical work even though no assignment was currently open. The checks remain transactional and preserve the closed history rows.

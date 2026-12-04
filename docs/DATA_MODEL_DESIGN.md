@@ -56,7 +56,7 @@ This is a design document, not an applied Room migration. No production database
 - ConsultantHandover records are separate from stage completion. A stage being marked complete by the operator is not the same as consultant approval.
 - Pipe first handover must reference the whole pipe scope for one Apartment/Zone, not a partial subset.
 - FCU handovers are individually recorded for FCU Installation, Valve Package, and Insulation.
-- The second pressure-test scope remains configurable/unresolved until confirmed; do not enforce per-FCU or whole-unit assumptions.
+- The second pressure test is per FCU; do not aggregate it at apartment/Zone level.
 
 ### Alerts and audit
 - ActionAlert: alert type, related entity references, created/resolved timestamps, active/resolved state. Resolution closes the alert; it does not delete it. Recurrence creates a new alert row.
@@ -72,6 +72,12 @@ Reports are generated from persisted operational records, not from mutable summa
 - Consultant: pending/approved/rejected handovers.
 - PDF output is English-only.
 
+### Confirmed execution status scope
+- Overall location status is independent from each work stream.
+- Pipe and every FCU have independent execution status; stage status is also tracked explicitly.
+- Updating a Pipe status must not automatically update an FCU status, and vice versa.
+- The same workflow rules apply to Residential units and Service Area Zones.
+
 ## Important integrity constraints
 - Unique Worker ID.
 - Unique unit identifier within its parent floor (or configured project-wide uniqueness if drawings require it; confirm before final constraint).
@@ -85,10 +91,8 @@ Reports are generated from persisted operational records, not from mutable summa
 
 ## Decisions still required before final schema enforcement
 1. Whether unit codes must be unique only within a floor or across the entire project.
-2. Exact status scope: whole location, work item, stage, or a combination.
-3. Exact second pressure-test scope after Valve Package installation.
-4. Exact order/dependency rules for pipe painting, insulation, and consultant acceptance.
-5. Whether Service Area Zones use exactly the same pipe/FCU workflow as residential units.
+2. Exact order/dependency rules for pipe painting, insulation, and consultant acceptance.
+3. How FCUs are identified/configured within Service Area Zones (counts and labels are entered from site information, never assumed).
 
 ## Implementation sequence
 1. Add Room entities, DAO interfaces, and database migrations for master data and history.

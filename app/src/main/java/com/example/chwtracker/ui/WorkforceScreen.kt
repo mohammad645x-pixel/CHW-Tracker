@@ -34,6 +34,7 @@ import com.example.chwtracker.data.TeamEntity
 import com.example.chwtracker.data.WorkerEntity
 import com.example.chwtracker.data.WorkerJobTitle
 import com.example.chwtracker.data.WorkType
+import com.example.chwtracker.data.WorkGroupEntity
 import com.example.chwtracker.data.LocationEntity
 import com.example.chwtracker.data.WorkTrackingRepository
 import kotlinx.coroutines.launch
@@ -43,7 +44,8 @@ private data class WorkforceRow(
     val worker: WorkerEntity,
     val teamName: String,
     val attendance: AttendanceStatus?,
-    val isAssigned: Boolean
+    val isAssigned: Boolean,
+    val assignment: com.example.chwtracker.data.WorkerAssignmentEntity?
 )
 
 @Composable
@@ -53,6 +55,10 @@ fun WorkforceScreen() {
     val scope = rememberCoroutineScope()
     var workers by remember { mutableStateOf<List<WorkforceRow>>(emptyList()) }
     var teams by remember { mutableStateOf<List<TeamEntity>>(emptyList()) }
+    var activeGroups by remember { mutableStateOf<List<WorkGroupEntity>>(emptyList()) }
+    var transferWorker by remember { mutableStateOf<WorkerEntity?>(null) }
+    var targetGroupId by remember { mutableStateOf<Long?>(null) }
+    var transferGroupMenu by remember { mutableStateOf(false) }
     var selectedTeamId by remember { mutableStateOf<Long?>(null) }
     var teamName by remember { mutableStateOf("") }
     var workerCode by remember { mutableStateOf("") }
@@ -68,11 +74,13 @@ fun WorkforceScreen() {
     LaunchedEffect(reload) {
         try {
             teams = dao.getActiveTeams()
+            activeGroups = dao.getActiveWorkGroups()
             if (selectedTeamId == null || teams.none { it.id == selectedTeamId }) selectedTeamId = teams.firstOrNull()?.id
             val attendance = dao.getAttendanceForDate(today).associateBy { it.workerId }
             workers = dao.getActiveWorkers().map { worker ->
                 val membership = dao.getPrimaryMembership(worker.id)
-                WorkforceRow(worker, teams.firstOrNull { it.id == membership?.teamId }?.name ?: "No primary team", attendance[worker.id]?.status, dao.getActiveAssignment(worker.id) != null)
+                val assignment = dao.getActiveAssignment(worker.id)
+                WorkforceRow(worker, teams.firstOrNull { it.id == membership?.teamId }?.name ?: "No primary team", attendance[worker.id]?.status, assignment != null, assignment)
             }
             error = null
         } catch (e: Exception) {
@@ -154,7 +162,16 @@ fun WorkforceScreen() {
                     Text(row.worker.fullName, style = MaterialTheme.typography.titleMedium)
                     Text("${row.worker.workerCode} • ${row.worker.jobTitle.name.replace('_', ' ')} • ${row.teamName}", style = MaterialTheme.typography.bodySmall)
                     Text("Attendance: ${row.attendance?.name?.replace('_', ' ') ?: "Not recorded"}", style = MaterialTheme.typography.labelMedium)
-                    if (row.isAssigned) Text("Currently assigned", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                    if (row.isAssigned) {
+                        Text("Currently assigned", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                        row.assignment?.let { assignment ->
+                            Text("Location #${assignment.locationId} • ${assignment.workType.name} • ${assignment.stageKey}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedButton(enabled = !busy && activeGroups.any { it.id != row.assignment?.workGroupId }, onClick = {
+                            transferWorker = row.worker
+                            targetGroupId = activeGroups.firstOrNull { it.id != row.assignment?.workGroupId }?.id
+                        }) { Text("Move to another group") }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = !busy && row.attendance != AttendanceStatus.PRESENT, onClick = {
                             scope.launch {

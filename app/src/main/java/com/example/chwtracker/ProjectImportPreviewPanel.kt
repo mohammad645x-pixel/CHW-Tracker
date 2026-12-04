@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import com.example.chwtracker.data.importing.ImportIssueSeverity
 import com.example.chwtracker.data.importing.ProjectImportDraft
 import com.example.chwtracker.data.importing.ProjectImportValidationResult
+import com.example.chwtracker.data.ChwDatabaseProvider
+import com.example.chwtracker.data.importing.ProjectImportRepository
 import com.example.chwtracker.data.importing.ProjectImportValidator
 import com.example.chwtracker.data.importing.XlsxProjectWorkbookReader
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +41,7 @@ fun ProjectImportPreviewPanel() {
     val scope = rememberCoroutineScope()
     var preview by remember { mutableStateOf<ProjectImportPreview?>(null) }
     var errorMessage by remember { mutableStateOf("") }
+    var successMessage by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -46,6 +49,7 @@ fun ProjectImportPreviewPanel() {
             scope.launch {
                 busy = true
                 errorMessage = ""
+                successMessage = ""
                 try {
                     val result = withContext(Dispatchers.IO) {
                         val stream = context.contentResolver.openInputStream(uri)
@@ -83,6 +87,10 @@ fun ProjectImportPreviewPanel() {
                 }
             ) { Text(if (busy) "Reading workbook…" else "Choose .xlsx workbook") }
 
+            if (successMessage.isNotBlank()) {
+                Text(successMessage, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+            }
+
             if (errorMessage.isNotBlank()) {
                 Text(errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
@@ -119,10 +127,31 @@ fun ProjectImportPreviewPanel() {
                 }
                 if (validation.isValid) {
                     Text(
-                        "Workbook structure and validation passed. Database import and update-mode history protection are separate steps and have not been applied; no records have been changed.",
+                        "Validation passed. Import New Project will create the complete project in one database transaction. Existing-project update is not enabled until its history-safe preview is implemented.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                errorMessage = ""
+                                successMessage = ""
+                                try {
+                                    val result = withContext(Dispatchers.IO) {
+                                        val dao = ChwDatabaseProvider.get(context).chwDao()
+                                        ProjectImportRepository(dao).importNewProject(draft, System.currentTimeMillis())
+                                    }
+                                    successMessage = "Project " + result.projectName + " (" + result.projectCode + ") imported successfully."
+                                } catch (error: Throwable) {
+                                    errorMessage = error.message ?: "Project import failed. No partial import was committed."
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    ) { Text(if (busy) "Importing…" else "Import New Project") }
                 }
             }
         }

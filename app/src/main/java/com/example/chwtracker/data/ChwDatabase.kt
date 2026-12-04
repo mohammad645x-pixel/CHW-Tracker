@@ -275,6 +275,8 @@ abstract class ChwDao {
     @Update abstract suspend fun updateServiceEquipmentInternal(equipment: ServiceEquipmentEntity)
     @Query("SELECT EXISTS(SELECT 1 FROM work_items wi INNER JOIN work_stage_executions ws ON ws.workItemId = wi.id WHERE wi.serviceEquipmentId = :equipmentId)")
     abstract suspend fun hasServiceEquipmentExecutionHistory(equipmentId: Long): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM work_items wi INNER JOIN work_stage_executions ws ON ws.workItemId = wi.id WHERE wi.locationId = :locationId AND wi.workType = 'FCU')")
+    abstract suspend fun hasResidentialFcuExecutionHistory(locationId: Long): Boolean
 
 
     /**
@@ -455,6 +457,10 @@ abstract class ChwDao {
             projectId = project.id,
             existingProjectName = project.name,
             incomingProjectName = draft.projectName.trim(),
+            newServiceLevels = newLevels,
+            newServiceZones = newZones,
+            newTowers = newTowers,
+            newFloors = newFloors,
             newUnits = newUnits,
             newUnitFcus = newUnitFcus,
             newServiceEquipment = newEquipment,
@@ -543,6 +549,12 @@ abstract class ChwDao {
                 require(config.unitType == unitType) { "Unit type change is blocked for existing unit " + row.unitCode }
                 val rooms = getUnitRooms(config.id).associateBy { norm(it.roomKey) }
                 val fcus = getUnitFcus(config.id).associateBy { it.roomId }
+                val additions = rows.filter { norm(it.roomKey) !in rooms.keys }
+                if (additions.isNotEmpty()) {
+                    check(!hasResidentialFcuExecutionHistory(locationId)) {
+                        "FCU configuration changes are blocked because unit " + row.unitCode + " has execution history"
+                    }
+                }
                 rows.forEach { f ->
                     val oldRoom = rooms[norm(f.roomKey)]
                     if (oldRoom == null) {

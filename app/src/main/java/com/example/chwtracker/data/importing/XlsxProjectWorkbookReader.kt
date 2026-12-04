@@ -51,9 +51,13 @@ class XlsxProjectWorkbookReader(
         val templateVersion = readInstructions(tables.getValue("Instructions"))
         val projectTable = tables.getValue("Project")
         val projectRows = readRows(projectTable, "Project", listOf("ProjectCode", "ProjectName", "Description")).ifEmpty {
+            val headers = projectTable.rows[1].orEmpty().entries.associate { it.value.value.trim() to it.key }
             val blankTemplateRow = projectTable.rows[2]
                 ?: throw XlsxImportException("Project sheet must contain one editable data row.")
-            listOf(Row(2, blankTemplateRow))
+            val namedCells = headers.mapNotNull { (name, column) ->
+                blankTemplateRow[column]?.let { name to it }
+            }.toMap()
+            listOf(Row(2, namedCells))
         }
         if (projectRows.size != 1) throw XlsxImportException("Project sheet must contain exactly one data row.")
         val project = projectRows.single()

@@ -1804,6 +1804,37 @@ abstract class ChwDao {
         return created to resolved
     }
 
+    @Query("""
+        SELECT CASE :relatedType
+            WHEN 'LOCATION' THEN :relatedId
+            WHEN 'WORK_STAGE' THEN (
+                SELECT CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END
+                FROM work_stage_executions wse
+                INNER JOIN work_items wi ON wi.id = wse.workItemId
+                LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId
+                WHERE wse.id = :relatedId LIMIT 1
+            )
+            WHEN 'CONSULTANT_HANDOVER' THEN (
+                SELECT CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END
+                FROM consultant_handovers ch
+                INNER JOIN work_items wi ON wi.id = ch.workItemId
+                LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId
+                WHERE ch.id = :relatedId LIMIT 1
+            )
+            ELSE NULL
+        END
+    """)
+    abstract suspend fun getActionAlertLocationId(relatedType: String, relatedId: Long): Long?
+
+    @Query("""
+        SELECT p.name FROM locations l
+        INNER JOIN site_areas sa ON sa.id = l.siteAreaId
+        INNER JOIN projects p ON p.id = sa.projectId
+        WHERE l.id = :locationId AND l.archivedAt IS NULL AND p.archivedAt IS NULL
+        LIMIT 1
+    """)
+    abstract suspend fun getProjectNameForLocation(locationId: Long): String?
+
     @Query("SELECT * FROM action_alerts WHERE resolvedAt IS NULL ORDER BY createdAt DESC LIMIT :limit")
     abstract suspend fun getOpenActionAlerts(limit: Int = 8): List<ActionAlertEntity>
 

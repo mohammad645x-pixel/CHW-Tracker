@@ -99,3 +99,16 @@ Reports are generated from persisted operational records, not from mutable summa
 2. Add transactional domain operations and unit tests for transfer, assignment conflict, attendance, plan snapshots, unit copy, and handover.
 3. Connect UI screens only after persistence behavior and constraints are tested.
 4. Validate on a physical Android device; CI compilation alone is not sufficient.
+
+## Excel project import — proposed model
+
+- Project setup is provided through a structured Excel workbook with separate sheets for project metadata, Service Area hierarchy/equipment, Residential Area hierarchy, units, and unit room/FCU configuration.
+- Service Area equipment is modeled as individual records linked to a Part/Zone location. Required location granularity is the Part/Zone only; no room/sub-location is required.
+- Each Service Area equipment record stores an operator-supplied human-readable equipment name and equipment type (FCU, FAHU, or AHU). The name is not required to be numeric or system-generated and must be unique within the project.
+- Equipment identity should be stored independently from its location relationship so that validated updates can reconcile records without confusing two similarly named devices. Do not use display order or row number as identity.
+- Proposed ServiceEquipment fields: stable internal primary key; project reference; unique equipment name within project; equipment type; Part/Zone location reference; active/archive state; created/updated timestamps. Do not add a room field unless later requested.
+- Import pipeline: parse workbook -> validate required columns and row values -> resolve parent-child references -> detect duplicate names/identifiers and invalid/missing locations -> produce row-level preview/errors/warnings -> explicit operator confirmation -> transactional insert/update -> import summary.
+- New Project and Update Project modes are required. Update mode must preserve all operational history (assignments, attendance, plan snapshots, stage executions, handovers, alerts, and activity events); it must not perform destructive replacement.
+- Import is atomic. A failed import must roll back all writes from that import.
+- Stable internal database keys remain primary keys; operator-facing equipment names are business identifiers and must be unique within a project.
+- The final workbook schema and parser/library choice remain implementation decisions; evaluate Android-compatible XLSX support and dependency size before selecting a library.

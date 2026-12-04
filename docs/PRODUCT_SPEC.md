@@ -88,7 +88,7 @@ Stages identified:
 
 ### Unresolved work-rule items — do not guess
 - Exact detailed stage dependencies for painting/insulation and consultant approval where not explicitly stated above.
-- The way FCUs are identified/configured inside Service Area Zones must be defined by the operator; do not invent FCU counts or labels.
+- Service Area equipment is identified by operator-supplied unique equipment names and linked to a Part/Zone; no room-level location is required. Detailed AHU/FAHU work tracking remains undefined.
 
 ## 6. Location status, readiness, and priority
 - Keep site readiness, priority, and execution status as separate fields.
@@ -169,3 +169,7 @@ PDF report types agreed:
 - Apply a confirmed import atomically; if validation or persistence fails, do not leave a partially imported project.
 - The app database remains the operational source of truth after import. Excel is an import/update mechanism, not a live linked database.
 - Do not invent project counts, apartment identifiers, room layouts, FCU counts, or Service Area equipment names.
+
+
+### Excel template reference
+The detailed workbook sheet names, exact columns, row-level validation rules, New Project/Update Project behavior, preview, atomic commit, and file-security requirements are specified in [EXCEL_IMPORT_SPEC.md](EXCEL_IMPORT_SPEC.md). That document is the implementation reference for Excel import; this product specification remains the source of agreed business behavior.

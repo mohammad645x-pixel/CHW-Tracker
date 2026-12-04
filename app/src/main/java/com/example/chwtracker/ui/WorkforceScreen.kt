@@ -434,7 +434,7 @@ private fun DailyPlanningPanel(
 
     val usedWorkerIds = drafts.flatMap { it.workers }.map { it.workerId }.toSet()
     val eligibleWorkers = workers.filter { row ->
-        row.worker.id !in usedWorkerIds && (kind == PlanKind.ORIGINAL || attendance[row.worker.id] != null)
+        row.worker.id !in usedWorkerIds && (kind == PlanKind.ORIGINAL || attendance[row.worker.id] == AttendanceStatus.PRESENT)
     }
 
     Card {
@@ -471,6 +471,37 @@ private fun DailyPlanningPanel(
                     style = MaterialTheme.typography.labelLarge
                 )
             } ?: Text("Not saved yet", style = MaterialTheme.typography.labelMedium)
+
+            if (kind == PlanKind.ACTUAL && plan == null && drafts.isEmpty()) {
+                OutlinedButton(
+                    enabled = !loading,
+                    onClick = {
+                        scope.launch {
+                            loading = true
+                            try {
+                                val original = checkNotNull(dao.getDailyPlan(planDate, PlanKind.ORIGINAL)) {
+                                    "Save the original plan for this date first"
+                                }
+                                val originalDrafts = dao.getPlannedAssignments(original.id).map { assignment ->
+                                    val positions = dao.getPlannedWorkers(assignment.id).map { position ->
+                                        val status = checkNotNull(attendance[position.workerId]) {
+                                            "Record attendance for every worker in the original plan before creating the actual plan"
+                                        }
+                                        PlannedWorkerPosition(position.workerId, status == AttendanceStatus.ABSENT)
+                                    }
+                                    PlannedAssignmentDraft(assignment.locationId, assignment.workType, assignment.stageKey, positions)
+                                }
+                                drafts = originalDrafts
+                            } catch (e: Exception) {
+                                error = e.message ?: "Could not prepare the actual plan"
+                            } finally {
+                                loading = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Load original plan and reconcile attendance") }
+            }
 
             Text("Add a planned task", style = MaterialTheme.typography.titleMedium)
             OutlinedButton(onClick = { locationMenu = true }, enabled = !loading && locations.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
@@ -546,6 +577,19 @@ private fun DailyPlanningPanel(
                             Text("${index + 1}. ${location?.displayName ?: "Location"} • ${draft.workType.name}", style = MaterialTheme.typography.titleSmall)
                             Text(draft.stageKey, style = MaterialTheme.typography.bodySmall)
                             Text("${draft.workers.count { !it.isVacantPosition }} assigned • ${draft.workers.count { it.isVacantPosition }} vacant", style = MaterialTheme.typography.bodySmall)
+                            if (selectedWorkerIds.isNotEmpty()) {
+                                OutlinedButton(
+                                    enabled = plan?.finalizedAt == null,
+                                    onClick = {
+                                        val additions = selectedWorkerIds.map { PlannedWorkerPosition(it, false) }
+                                        drafts = drafts.mapIndexed { i, item ->
+                                            if (i == index) item.copy(workers = item.workers + additions) else item
+                                        }
+                                        selectedWorkerIds = emptySet()
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Add selected workers to this task") }
+                            }
                             TextButton(enabled = plan?.finalizedAt == null, onClick = { drafts = drafts.filterIndexed { i, _ -> i != index } }) { Text("Remove task") }
                         }
                     }

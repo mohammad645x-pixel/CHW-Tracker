@@ -67,7 +67,11 @@ private fun ChwTrackerApp() {
             ) {
                 item { Spacer(Modifier.height(4.dp)) }
                 item {
-                    if (selectedTab == 0) DashboardContent() else ModulePlaceholder(destinations[selectedTab])
+                    when (selectedTab) {
+                        0 -> DashboardContent()
+                        1 -> UnitsScreen()
+                        else -> ModulePlaceholder(destinations[selectedTab])
+                    }
                 }
                 item { Spacer(Modifier.height(8.dp)) }
             }

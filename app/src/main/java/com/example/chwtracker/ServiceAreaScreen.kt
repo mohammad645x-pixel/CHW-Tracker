@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +36,7 @@ import com.example.chwtracker.data.WorkTrackingRepository
 import kotlinx.coroutines.launch
 
 @Composable
-fun ServiceAreaScreen() {
+fun ServiceAreaScreen(initialLocationId: Long? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = remember { ChwDatabaseProvider.get(context).chwDao() }
@@ -65,6 +66,37 @@ fun ServiceAreaScreen() {
             } catch (error: Throwable) {
                 message = error.message ?: "Could not load service-zone tracking."
             }
+        }
+    }
+
+    LaunchedEffect(initialLocationId) {
+        val targetId = initialLocationId ?: return@LaunchedEffect
+        busy = true
+        try {
+            val target = sites.getLocation(targetId) ?: error("Alert location no longer exists")
+            require(target.type == com.example.chwtracker.data.LocationType.ZONE) {
+                "This alert belongs to a residential unit, not a Service Area Part"
+            }
+            val level = target.parentLocationId?.let { sites.getLocation(it) }
+                ?: error("The target Service Level could not be found")
+            val name = dao.getProjectNameForLocation(target.id)
+                ?: error("The target project could not be found")
+            val project = sites.getProjectByName(name) ?: error("The target project is unavailable")
+            val serviceArea = sites.getAreas(project.id).firstOrNull { it.type == AreaType.SERVICE }
+                ?: error("Service Area is missing from this project.")
+            projectName = name
+            projectId = project.id
+            levels = sites.getAreaRoots(serviceArea.id)
+            selectedLevel = level
+            zones = sites.getChildren(level.id)
+            selectedZone = target
+            equipment = dao.getServiceEquipmentForZone(target.id)
+            tracking = work.loadServiceZone(target.id, System.currentTimeMillis())
+            message = "Opened alert target in Service Area."
+        } catch (error: Throwable) {
+            message = error.message ?: "Could not open alert target."
+        } finally {
+            busy = false
         }
     }
 

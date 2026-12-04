@@ -292,6 +292,7 @@ fun UnitsScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit 
             }
         }
         if (selectedUnit != null) {
+            LocationControlPanel(locationId = selectedUnit!!.id, dao = dao)
             val isApartment = selectedUnit!!.type == LocationType.APARTMENT
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

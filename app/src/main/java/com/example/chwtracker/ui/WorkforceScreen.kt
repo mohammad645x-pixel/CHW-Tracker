@@ -193,6 +193,46 @@ fun WorkforceScreen() {
                 }
             }
         }
+        transferWorker?.let { worker ->
+            val currentGroupId = workers.firstOrNull { it.worker.id == worker.id }?.assignment?.workGroupId
+            val destinationGroups = activeGroups.filter { it.id != currentGroupId }
+            AlertDialog(
+                onDismissRequest = { if (!busy) { transferWorker = null; targetGroupId = null } },
+                title = { Text("Transfer ${worker.fullName}") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("The current assignment will end immediately. The previous work stage will remain incomplete.")
+                        OutlinedButton(onClick = { transferGroupMenu = true }, enabled = destinationGroups.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                            Text(destinationGroups.firstOrNull { it.id == targetGroupId }?.name ?: "Select destination group")
+                        }
+                        DropdownMenu(expanded = transferGroupMenu, onDismissRequest = { transferGroupMenu = false }) {
+                            destinationGroups.forEach { group ->
+                                DropdownMenuItem(text = { Text(group.name) }, onClick = { targetGroupId = group.id; transferGroupMenu = false })
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(enabled = !busy && targetGroupId != null, onClick = {
+                        scope.launch {
+                            busy = true
+                            try {
+                                val destination = checkNotNull(dao.getActiveAssignmentsForGroup(checkNotNull(targetGroupId)).firstOrNull()) { "Destination group has no active task" }
+                                val now = System.currentTimeMillis()
+                                dao.transferWorkerWithEvent(worker.id, destination.copy(id = 0, workerId = worker.id, startedAt = now, endedAt = null), now)
+                                transferWorker = null
+                                targetGroupId = null
+                                reload++
+                            } catch (e: Exception) { error = e.message ?: "Could not transfer worker" }
+                            finally { busy = false }
+                        }
+                    }) { Text("Confirm Transfer") }
+                },
+                dismissButton = {
+                    TextButton(enabled = !busy, onClick = { transferWorker = null; targetGroupId = null }) { Text("Cancel") }
+                }
+            )
+        }
         error?.let { message ->
             AlertDialog(onDismissRequest = { error = null }, title = { Text("Workforce error") },
                 text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } })

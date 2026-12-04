@@ -275,6 +275,8 @@ abstract class ChwDao {
     @Update abstract suspend fun updateServiceEquipmentInternal(equipment: ServiceEquipmentEntity)
     @Query("SELECT EXISTS(SELECT 1 FROM work_items wi INNER JOIN work_stage_executions ws ON ws.workItemId = wi.id WHERE wi.serviceEquipmentId = :equipmentId AND ws.status <> 'NOT_READY') OR EXISTS(SELECT 1 FROM work_items wi INNER JOIN consultant_handovers ch ON ch.workItemId = wi.id WHERE wi.serviceEquipmentId = :equipmentId)")
     abstract suspend fun hasServiceEquipmentExecutionHistory(equipmentId: Long): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM work_items WHERE serviceEquipmentId = :equipmentId)")
+    abstract suspend fun hasServiceEquipmentWorkItem(equipmentId: Long): Boolean
     @Query("SELECT EXISTS(SELECT 1 FROM work_items wi INNER JOIN work_stage_executions ws ON ws.workItemId = wi.id WHERE wi.locationId = :locationId AND wi.workType = 'FCU' AND ws.status <> 'NOT_READY') OR EXISTS(SELECT 1 FROM work_items wi INNER JOIN consultant_handovers ch ON ch.workItemId = wi.id WHERE wi.locationId = :locationId AND wi.workType = 'FCU')")
     abstract suspend fun hasResidentialFcuExecutionHistory(locationId: Long): Boolean
 
@@ -588,7 +590,7 @@ abstract class ChwDao {
             if (old == null) {
                 insertServiceEquipmentInternal(ServiceEquipmentEntity(projectId = project.id, equipmentName = normalized.displayName, normalizedName = normalized.normalizedName, equipmentType = type, zoneLocationId = zoneId, description = row.description.orEmpty().trim(), createdAt = updatedAt))
             } else {
-                require(old.equipmentType == type || !hasServiceEquipmentExecutionHistory(old.id)) { "Equipment type change is blocked because " + old.equipmentName + " has execution history" }
+                require(old.equipmentType == type || !hasServiceEquipmentWorkItem(old.id)) { "Equipment type change is blocked once an FCU work workflow has been initialized for " + old.equipmentName }
                 if (old.zoneLocationId != zoneId) {
                     moves += old.equipmentName
                     insertActivityEvent(ActivityEventEntity(eventType = "SERVICE_EQUIPMENT_MOVED", occurredAt = updatedAt, relatedType = "SERVICE_EQUIPMENT", relatedId = old.id, locationId = zoneId, beforeJson = "{\"zoneLocationId\":" + old.zoneLocationId + "}", afterJson = "{\"zoneLocationId\":" + zoneId + "}", note = "Equipment location updated from Excel workbook"))

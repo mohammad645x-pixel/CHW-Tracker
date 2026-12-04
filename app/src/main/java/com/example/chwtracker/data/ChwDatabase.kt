@@ -166,6 +166,14 @@ data class PlannedAssignmentEntity(@PrimaryKey(autoGenerate = true) val id: Long
 @Entity(tableName = "planned_assignment_workers", foreignKeys = [ForeignKey(entity = PlannedAssignmentEntity::class, parentColumns = ["id"], childColumns = ["plannedAssignmentId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("plannedAssignmentId"), Index("workerId")])
 data class PlannedAssignmentWorkerEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val plannedAssignmentId: Long, val workerId: Long, val isVacantPosition: Boolean = false)
 
+data class PlannedWorkerPosition(val workerId: Long, val isVacantPosition: Boolean = false)
+data class PlannedAssignmentDraft(
+    val locationId: Long,
+    val workType: WorkType,
+    val stageKey: String,
+    val workers: List<PlannedWorkerPosition>
+)
+
 @Entity(tableName = "worker_assignments", foreignKeys = [ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkGroupEntity::class, parentColumns = ["id"], childColumns = ["workGroupId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("workerId"), Index("locationId"), Index("workGroupId"), Index(value = ["workerId", "endedAt"])])
 data class WorkerAssignmentEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workerId: Long, val workGroupId: Long? = null, val locationId: Long, val workType: WorkType, val stageKey: String, val startedAt: Long, val endedAt: Long? = null)
 
@@ -1028,6 +1036,130 @@ abstract class ChwDao {
             note = cleanNotes
         ))
         return true
+    }
+
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertDailyPlanInternal(plan: DailyPlanEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertPlannedAssignmentInternal(assignment: PlannedAssignmentEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertPlannedWorkerInternal(worker: PlannedAssignmentWorkerEntity): Long
+
+    @Update
+    protected abstract suspend fun updateDailyPlanInternal(plan: DailyPlanEntity)
+
+    @Query("SELECT * FROM daily_plans WHERE planDate = :planDate AND kind = :kind LIMIT 1")
+    abstract suspend fun getDailyPlan(planDate: String, kind: PlanKind): DailyPlanEntity?
+
+    @Query("SELECT * FROM planned_assignments WHERE planId = :planId ORDER BY id")
+    abstract suspend fun getPlannedAssignments(planId: Long): List<PlannedAssignmentEntity>
+
+    @Query("SELECT * FROM planned_assignment_workers WHERE plannedAssignmentId = :assignmentId ORDER BY id")
+    abstract suspend fun getPlannedWorkers(assignmentId: Long): List<PlannedAssignmentWorkerEntity>
+
+    @Query("DELETE FROM planned_assignment_workers WHERE plannedAssignmentId IN (SELECT id FROM planned_assignments WHERE planId = :planId)")
+    protected abstract suspend fun deletePlannedWorkersForPlan(planId: Long)
+
+    @Query("DELETE FROM planned_assignments WHERE planId = :planId")
+    protected abstract suspend fun deletePlannedAssignmentsForPlan(planId: Long)
+
+    @Transaction
+    open suspend fun saveDailyPlanSnapshot(
+        planDate: String,
+        kind: PlanKind,
+        assignments: List<PlannedAssignmentDraft>,
+        createdAt: Long
+    ): Long {
+        com.example.chwtracker.domain.WorkforceRules.validateAttendanceDate(planDate)
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(createdAt)
+        require(assignments.isNotEmpty()) { "Add at least one planned work assignment" }
+        val allWorkerIds = assignments.flatMap { it.workers.map(PlannedWorkerPosition::workerId) }
+        require(allWorkerIds.isNotEmpty()) { "Each plan must include at least one worker position" }
+        require(allWorkerIds.distinct().size == allWorkerIds.size) { "A worker can appear only once in a daily plan" }
+
+        assignments.forEach { draft ->
+            require(draft.workers.isNotEmpty()) { "Each planned task needs at least one worker position" }
+            val location = checkNotNull(getLocation(draft.locationId)) { "A planned location no longer exists" }
+            check(location.archivedAt == null && location.type in setOf(LocationType.ZONE, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
+                "Choose an active Part/Zone, Apartment or Townhouse"
+            }
+            val stages = if (draft.workType == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES else WorkTrackingRepository.FCU_STAGES
+            require(draft.stageKey in stages) { "A planned stage does not match its work type" }
+            if (draft.workType == WorkType.FCU) {
+                val hasFcu = when (location.type) {
+                    LocationType.ZONE -> getServiceEquipmentForZone(location.id).any { it.equipmentType == ServiceEquipmentType.FCU }
+                    LocationType.APARTMENT, LocationType.TOWNHOUSE ->
+                        getUnitConfiguration(location.id)?.let { getUnitFcus(it.id).isNotEmpty() } == true
+                    else -> false
+                }
+                check(hasFcu) { "The selected location has no configured FCU work scopes" }
+            }
+            draft.workers.forEach { position ->
+                val worker = checkNotNull(getWorkerById(position.workerId)) { "A planned worker no longer exists" }
+                check(worker.archivedAt == null) { "Archived workers cannot be included in a plan" }
+                if (kind == PlanKind.ACTUAL) {
+                    val attendance = checkNotNull(getAttendance(worker.id, planDate)) {
+                        "Record attendance for every worker before saving the actual plan"
+                    }
+                    if (position.isVacantPosition) {
+                        check(attendance.status == AttendanceStatus.ABSENT) { "Only an absent worker can occupy a vacant planned position" }
+                    } else {
+                        check(attendance.status == AttendanceStatus.PRESENT) { "Only present workers can receive actual assignments" }
+                    }
+                } else {
+                    require(!position.isVacantPosition) { "Original plans cannot contain vacant positions" }
+                }
+            }
+        }
+
+        val existing = getDailyPlan(planDate, kind)
+        val planId = if (existing == null) {
+            insertDailyPlanInternal(DailyPlanEntity(planDate = planDate, kind = kind, createdAt = createdAt))
+        } else {
+            check(existing.finalizedAt == null) { "This plan has been finalized and is read-only" }
+            deletePlannedWorkersForPlan(existing.id)
+            deletePlannedAssignmentsForPlan(existing.id)
+            updateDailyPlanInternal(existing.copy(createdAt = createdAt))
+            existing.id
+        }
+        assignments.forEach { draft ->
+            val assignmentId = insertPlannedAssignmentInternal(PlannedAssignmentEntity(
+                planId = planId, locationId = draft.locationId, workType = draft.workType,
+                stageKey = draft.stageKey, createdAt = createdAt
+            ))
+            draft.workers.forEach { position ->
+                insertPlannedWorkerInternal(PlannedAssignmentWorkerEntity(
+                    plannedAssignmentId = assignmentId,
+                    workerId = position.workerId,
+                    isVacantPosition = position.isVacantPosition
+                ))
+            }
+        }
+        insertActivityEvent(ActivityEventEntity(
+            eventType = if (kind == PlanKind.ORIGINAL) "ORIGINAL_DAILY_PLAN_SAVED" else "ACTUAL_DAILY_PLAN_SAVED",
+            occurredAt = createdAt, relatedType = "DAILY_PLAN", relatedId = planId,
+            afterJson = JSONObject().put("date", planDate).put("kind", kind.name)
+                .put("assignmentCount", assignments.size).put("workerPositionCount", allWorkerIds.size).toString()
+        ))
+        return planId
+    }
+
+    @Transaction
+    open suspend fun finalizeDailyPlan(planDate: String, kind: PlanKind, finalizedAt: Long) {
+        com.example.chwtracker.domain.WorkforceRules.validateAttendanceDate(planDate)
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(finalizedAt)
+        val plan = checkNotNull(getDailyPlan(planDate, kind)) { "No plan exists for this date" }
+        check(plan.finalizedAt == null) { "This plan is already finalized" }
+        check(finalizedAt >= plan.createdAt) { "Finalization time cannot precede plan creation" }
+        updateDailyPlanInternal(plan.copy(finalizedAt = finalizedAt))
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "DAILY_PLAN_FINALIZED", occurredAt = finalizedAt,
+            relatedType = "DAILY_PLAN", relatedId = plan.id,
+            afterJson = JSONObject().put("date", planDate).put("kind", kind.name).toString()
+        ))
     }
 
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertWorker(worker: WorkerEntity): Long

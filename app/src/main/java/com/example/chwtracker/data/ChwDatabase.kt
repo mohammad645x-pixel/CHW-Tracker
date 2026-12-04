@@ -734,7 +734,7 @@ abstract class ChwDao {
     @Query("SELECT * FROM work_items WHERE locationId = :locationId AND workType = :workType AND scopeKey = :scopeKey LIMIT 1")
     abstract suspend fun findWorkItem(locationId: Long, workType: WorkType, scopeKey: String): WorkItemEntity?
 
-    @Query("SELECT wi.* FROM work_items wi LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId WHERE wi.locationId = :locationId OR se.zoneLocationId = :locationId ORDER BY wi.workType, wi.scopeKey")
+    @Query("SELECT wi.* FROM work_items wi LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId WHERE (wi.serviceEquipmentId IS NULL AND wi.locationId = :locationId) OR se.zoneLocationId = :locationId ORDER BY wi.workType, wi.scopeKey")
     abstract suspend fun getWorkItemsForLocation(locationId: Long): List<WorkItemEntity>
 
     @Query("SELECT * FROM work_items WHERE serviceEquipmentId = :equipmentId LIMIT 1")
@@ -976,8 +976,9 @@ abstract class ChwDao {
             "$requiredStage must be completed before submitting this consultant handover"
         }
         check(getPendingHandover(workItemId, kind) == null) { "A handover of this type is already pending" }
+        val currentHandoverLocationId = workItem.serviceEquipmentId?.let { getServiceEquipmentById(it)?.zoneLocationId } ?: workItem.locationId
         if (kind == HandoverKind.VALVE_PACKAGE) {
-            val pipeItem = checkNotNull(getPipeWorkItem(workItem.locationId)) { "Pipe work has not been initialized" }
+            val pipeItem = checkNotNull(getPipeWorkItem(currentHandoverLocationId)) { "Pipe work has not been initialized" }
             check(getApprovedHandover(pipeItem.id, HandoverKind.PIPE_SCOPE) != null) {
                 "Pipe scope must be approved by the consultant before valve package handover"
             }
@@ -991,7 +992,7 @@ abstract class ChwDao {
             occurredAt = submittedAt,
             relatedType = "CONSULTANT_HANDOVER",
             relatedId = handoverId,
-            locationId = workItem.locationId,
+            locationId = currentHandoverLocationId,
             afterJson = "{\"workItemId\":$workItemId,\"kind\":\"$kind\",\"status\":\"PENDING\"}",
             note = cleanNotes
         ))
@@ -1012,12 +1013,13 @@ abstract class ChwDao {
             notes = cleanNotes ?: current.notes
         ))
         val workItem = checkNotNull(getWorkItemById(current.workItemId))
+        val currentHandoverLocationId = workItem.serviceEquipmentId?.let { getServiceEquipmentById(it)?.zoneLocationId } ?: workItem.locationId
         insertActivityEvent(ActivityEventEntity(
             eventType = if (approved) "CONSULTANT_HANDOVER_APPROVED" else "CONSULTANT_HANDOVER_REJECTED",
             occurredAt = decidedAt,
             relatedType = "CONSULTANT_HANDOVER",
             relatedId = handoverId,
-            locationId = workItem.locationId,
+            locationId = currentHandoverLocationId,
             beforeJson = "{\"status\":\"PENDING\"}",
             afterJson = "{\"status\":\"$nextStatus\"}",
             note = cleanNotes

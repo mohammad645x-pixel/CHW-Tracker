@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +27,7 @@ import com.example.chwtracker.data.importing.ProjectImportValidationResult
 import com.example.chwtracker.data.ChwDatabaseProvider
 import com.example.chwtracker.data.importing.ProjectImportRepository
 import com.example.chwtracker.data.importing.ProjectImportValidator
+import com.example.chwtracker.data.importing.ProjectImportUpdatePreview
 import com.example.chwtracker.data.importing.XlsxProjectWorkbookReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,6 +46,9 @@ fun ProjectImportPreviewPanel() {
     var errorMessage by remember { mutableStateOf("") }
     var successMessage by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var importMode by remember { mutableStateOf("NEW") }
+    var updatePreview by remember { mutableStateOf<ProjectImportUpdatePreview?>(null) }
+    var confirmMoves by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -50,6 +56,8 @@ fun ProjectImportPreviewPanel() {
                 busy = true
                 errorMessage = ""
                 successMessage = ""
+                updatePreview = null
+                confirmMoves = false
                 try {
                     val result = withContext(Dispatchers.IO) {
                         val stream = context.contentResolver.openInputStream(uri)
@@ -126,32 +134,112 @@ fun ProjectImportPreviewPanel() {
                     Text("Showing first 20 of " + validation.issues.size + " validation issues.", style = MaterialTheme.typography.bodySmall)
                 }
                 if (validation.isValid) {
-                    Text(
-                        "Validation passed. Import New Project will create the complete project in one database transaction. Existing-project update is not enabled until its history-safe preview is implemented.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Button(
-                        enabled = !busy,
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                errorMessage = ""
-                                successMessage = ""
-                                try {
-                                    val result = withContext(Dispatchers.IO) {
-                                        val dao = ChwDatabaseProvider.get(context).chwDao()
-                                        ProjectImportRepository(dao).importNewProject(draft, System.currentTimeMillis())
+                    Text("Choose how this workbook should be applied:", style = MaterialTheme.typography.bodySmall)
+                    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        RadioButton(selected = importMode == "NEW", onClick = { importMode = "NEW"; updatePreview = null; confirmMoves = false })
+                        Text("New Project")
+                        RadioButton(selected = importMode == "UPDATE", onClick = { importMode = "UPDATE"; updatePreview = null; confirmMoves = false })
+                        Text("Update Existing")
+                    }
+                    if (importMode == "NEW") {
+                        Text(
+                            "Creates a new project in one database transaction. Existing records are not modified.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Button(
+                            enabled = !busy,
+                            onClick = {
+                                scope.launch {
+                                    busy = true
+                                    errorMessage = ""
+                                    successMessage = ""
+                                    try {
+                                        val result = withContext(Dispatchers.IO) {
+                                            val dao = ChwDatabaseProvider.get(context).chwDao()
+                                            ProjectImportRepository(dao).importNewProject(draft, System.currentTimeMillis())
+                                        }
+                                        successMessage = "Project " + result.projectName + " (" + result.projectCode + ") imported successfully."
+                                    } catch (error: Throwable) {
+                                        errorMessage = error.message ?: "Project import failed. No partial import was committed."
+                                    } finally {
+                                        busy = false
                                     }
-                                    successMessage = "Project " + result.projectName + " (" + result.projectCode + ") imported successfully."
-                                } catch (error: Throwable) {
-                                    errorMessage = error.message ?: "Project import failed. No partial import was committed."
-                                } finally {
-                                    busy = false
+                                }
+                            }
+                        ) { Text(if (busy) "Importing…" else "Import New Project") }
+                    } else {
+                        Text(
+                            "Update matches the existing project by ProjectCode. Missing workbook rows are preserved and never deleted.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Button(
+                            enabled = !busy,
+                            onClick = {
+                                scope.launch {
+                                    busy = true
+                                    errorMessage = ""
+                                    updatePreview = null
+                                    confirmMoves = false
+                                    try {
+                                        updatePreview = withContext(Dispatchers.IO) {
+                                            val dao = ChwDatabaseProvider.get(context).chwDao()
+                                            ProjectImportRepository(dao).previewUpdate(draft)
+                                        }
+                                    } catch (error: Throwable) {
+                                        errorMessage = error.message ?: "Could not prepare update preview."
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            }
+                        ) { Text(if (busy) "Preparing preview…" else "Preview Existing Project Update") }
+
+                        updatePreview?.let { diff ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text("Update preview · " + diff.existingProjectName + " → " + diff.incomingProjectName, style = MaterialTheme.typography.titleSmall)
+                                    Text("New units: " + diff.newUnits + " · New FCUs: " + diff.newUnitFcus + " · New service equipment: " + diff.newServiceEquipment, style = MaterialTheme.typography.bodySmall)
+                                    if (diff.equipmentMoves.isNotEmpty()) {
+                                        Text("Equipment location changes:", style = MaterialTheme.typography.labelLarge)
+                                        diff.equipmentMoves.forEach { Text("• " + it, style = MaterialTheme.typography.bodySmall) }
+                                        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Checkbox(checked = confirmMoves, onCheckedChange = { confirmMoves = it })
+                                            Text("I confirm these equipment moves and their history will be retained.")
+                                        }
+                                    } else {
+                                        Text("No equipment moves detected.", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text(
+                                        "Existing unit FCU identities are retained. Missing rows are not deleted. Changes to equipment type with execution history are blocked.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Button(
+                                        enabled = !busy && (diff.equipmentMoves.isEmpty() || confirmMoves),
+                                        onClick = {
+                                            scope.launch {
+                                                busy = true
+                                                errorMessage = ""
+                                                successMessage = ""
+                                                try {
+                                                    val result = withContext(Dispatchers.IO) {
+                                                        val dao = ChwDatabaseProvider.get(context).chwDao()
+                                                        ProjectImportRepository(dao).updateExistingProject(draft, System.currentTimeMillis(), confirmMoves)
+                                                    }
+                                                    successMessage = "Project " + result.projectName + " (" + result.projectCode + ") updated successfully."
+                                                    updatePreview = null
+                                                } catch (error: Throwable) {
+                                                    errorMessage = error.message ?: "Project update failed. No partial changes were committed."
+                                                } finally {
+                                                    busy = false
+                                                }
+                                            }
+                                        }
+                                    ) { Text(if (busy) "Updating…" else "Apply Project Update") }
                                 }
                             }
                         }
-                    ) { Text(if (busy) "Importing…" else "Import New Project") }
+                    }
                 }
             }
         }

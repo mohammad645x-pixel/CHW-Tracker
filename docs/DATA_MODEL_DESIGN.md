@@ -166,3 +166,15 @@ The active work-stage DAO now enforces the confirmed FCU sequence at the persist
 - Starting or completing **Valve Package Pressure Test** requires that FCU's **Valve Package Installation** stage to be Completed.
 - Other Pipe and FCU stages remain independent; no additional ordering has been inferred.
 - Completed stages cannot be reopened through the normal stage-status operation.
+
+### Work-scope and handover integrity hardening
+
+- Work-scope initialization now validates positive location IDs, non-negative timestamps, non-blank scope/stage keys, and unique stage names.
+- Pipe work cannot be initialized with an FCU reference; residential FCU work must reference a valid FCU ID.
+- Reusing an existing location/work-type/scope-key now verifies that the FCU reference matches. A conflicting reference is rejected instead of silently reusing the wrong work history.
+- Consultant handover submission now requires its corresponding execution stage to be Completed:
+  - Pipe Scope → Pipe Consultant Inspection / Handover
+  - FCU Installation → FCU Installation
+  - Valve Package → Valve Package Installation
+  - FCU Insulation → FCU Insulation
+- Valve Package handover additionally retains the approved Pipe Scope prerequisite. These checks run in the DAO transaction, not only in the UI.

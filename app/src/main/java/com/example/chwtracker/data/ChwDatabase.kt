@@ -331,12 +331,34 @@ abstract class ChwDao {
     @Transaction
     open suspend fun setWorkStageStatus(workItemId: Long, stageKey: String, status: ExecutionStatus, changedAt: Long): Boolean {
         val current = checkNotNull(findWorkStage(workItemId, stageKey)) { "Work stage does not exist" }
-        require(status != ExecutionStatus.READY && status != ExecutionStatus.NOT_READY || current.status != ExecutionStatus.COMPLETED) {
-            "A completed stage cannot be reset through this action"
-        }
         if (current.status == ExecutionStatus.COMPLETED && status != ExecutionStatus.COMPLETED) {
             throw IllegalStateException("Completed stages are historical records and cannot be reopened here")
         }
+
+        val workItem = checkNotNull(getWorkItemById(workItemId)) { "Work item does not exist" }
+        val isStartingOrCompleting = status == ExecutionStatus.IN_PROGRESS || status == ExecutionStatus.COMPLETED
+        if (workItem.workType == WorkType.FCU && isStartingOrCompleting) {
+            when (stageKey) {
+                "Valve Package Installation" -> {
+                    val pipeItem = checkNotNull(getPipeWorkItem(workItem.locationId)) {
+                        "Pipe work must be initialized before valve package installation"
+                    }
+                    val pipeInstallation = findWorkStage(pipeItem.id, "Pipe Installation")
+                    check(pipeInstallation?.status == ExecutionStatus.COMPLETED) {
+                        "Pipe installation must be completed before valve package installation"
+                    }
+                    check(getApprovedHandover(pipeItem.id, HandoverKind.PIPE_SCOPE) != null) {
+                        "Pipe scope must be approved by the consultant before valve package installation"
+                    }
+                }
+                "Valve Package Pressure Test" -> {
+                    check(findWorkStage(workItemId, "Valve Package Installation")?.status == ExecutionStatus.COMPLETED) {
+                        "Valve package installation must be completed before its pressure test"
+                    }
+                }
+            }
+        }
+
         val startedAt = current.startedAt ?: if (status == ExecutionStatus.IN_PROGRESS || status == ExecutionStatus.COMPLETED) changedAt else null
         val completedAt = if (status == ExecutionStatus.COMPLETED) current.completedAt ?: changedAt else current.completedAt
         updateWorkStageExecution(current.copy(status = status, startedAt = startedAt, completedAt = completedAt, updatedAt = changedAt))

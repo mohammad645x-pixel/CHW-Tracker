@@ -50,6 +50,15 @@ class ProjectImportValidatorTest {
         assertTrue(ProjectImportValidator().validate(validDraft()).isValid)
     }
 
+    @Test fun duplicateServiceLevelNamesAreRejectedCaseInsensitively() {
+        val draft = validDraft().copy(serviceLevels = listOf(
+            ServiceLevelRow("GF", "Ground Floor", 2),
+            ServiceLevelRow("P01", "Podium 01", 3),
+            ServiceLevelRow("P02", "PODIUM 01", 4)
+        ))
+        assertFalse(ProjectImportValidator().validate(draft).isValid)
+    }
+
     @Test fun nonNumericDistinctiveEquipmentNameIsAccepted() {
         assertTrue(ProjectImportValidator().validate(validDraft("Fresh-Air-East", "Part 04")).isValid)
     }

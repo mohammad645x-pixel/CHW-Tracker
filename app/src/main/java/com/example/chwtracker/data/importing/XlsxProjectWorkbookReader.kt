@@ -102,8 +102,8 @@ class XlsxProjectWorkbookReader(
         }
         return ProjectImportDraft(
             templateVersion = templateVersion,
-            projectCode = text(project, "Project", "ProjectCode"),
-            projectName = text(project, "Project", "ProjectName"),
+            projectCode = optional(project, "Project", "ProjectCode").orEmpty(),
+            projectName = optional(project, "Project", "ProjectName").orEmpty(),
             description = optional(project, "Project", "Description"),
             serviceLevels = serviceLevels,
             serviceZones = serviceZones,

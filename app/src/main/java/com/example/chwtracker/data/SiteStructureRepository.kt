@@ -36,4 +36,20 @@ class SiteStructureRepository(
         require(parentLocationId > 0) { "A valid parent location is required" }
         return dao.getLocationChildren(parentLocationId)
     }
+
+    suspend fun addUnit(
+        floorId: Long,
+        unitType: UnitType,
+        drawingUnitCode: String,
+        createdAt: Long
+    ): Long {
+        require(floorId > 0) { "A valid floor is required" }
+        require(drawingUnitCode.isNotBlank()) { "Enter the unit identifier exactly as shown on the drawing" }
+        return dao.createUnitLocation(floorId, unitType, drawingUnitCode, createdAt)
+    }
+
+    suspend fun getLocation(locationId: Long): LocationEntity? {
+        require(locationId > 0) { "A valid location is required" }
+        return dao.getLocation(locationId)
+    }
 }

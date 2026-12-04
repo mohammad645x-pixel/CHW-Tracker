@@ -9,13 +9,30 @@ data class ProjectImportCommitResult(
 )
 
 /**
- * Coordinates validation and the single Room transaction for a new project import.
- * Update mode is intentionally not exposed until its history-safe diff workflow exists.
+ * Coordinates validation, preview, and atomic project import/update transactions.
  */
 class ProjectImportRepository(
     private val dao: ChwDao,
     private val validator: ProjectImportValidator = ProjectImportValidator()
 ) {
+
+    suspend fun previewUpdate(draft: ProjectImportDraft): ProjectImportUpdatePreview {
+        val validation = validator.validate(draft)
+        require(validation.isValid) { "Workbook contains " + validation.errors.size + " blocking validation error(s)." }
+        return dao.previewExistingProjectUpdate(draft)
+    }
+
+    suspend fun updateExistingProject(
+        draft: ProjectImportDraft,
+        updatedAt: Long,
+        confirmEquipmentMoves: Boolean
+    ): ProjectImportCommitResult {
+        val validation = validator.validate(draft)
+        require(validation.isValid) { "Workbook contains " + validation.errors.size + " blocking validation error(s); no data was written." }
+        val projectId = dao.updateExistingProjectFromWorkbook(draft, updatedAt, confirmEquipmentMoves)
+        return ProjectImportCommitResult(projectId, draft.projectCode.trim(), draft.projectName.trim())
+    }
+
     suspend fun importNewProject(draft: ProjectImportDraft, importedAt: Long): ProjectImportCommitResult {
         val validation = validator.validate(draft)
         require(validation.isValid) {

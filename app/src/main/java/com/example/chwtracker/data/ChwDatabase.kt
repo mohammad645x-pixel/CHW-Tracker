@@ -450,6 +450,89 @@ abstract class ChwDao {
         return newUnitId
     }
 
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertConsultantHandoverInternal(handover: ConsultantHandoverEntity): Long
+
+    @Update
+    protected abstract suspend fun updateConsultantHandoverInternal(handover: ConsultantHandoverEntity)
+
+    @Query("SELECT * FROM consultant_handovers WHERE workItemId = :workItemId ORDER BY submittedAt DESC, id DESC")
+    abstract suspend fun getHandoversForWorkItem(workItemId: Long): List<ConsultantHandoverEntity>
+
+    @Query("SELECT * FROM consultant_handovers WHERE workItemId = :workItemId AND kind = :kind AND status = 'PENDING' LIMIT 1")
+    abstract suspend fun getPendingHandover(workItemId: Long, kind: HandoverKind): ConsultantHandoverEntity?
+
+    @Query("SELECT * FROM consultant_handovers WHERE workItemId = :workItemId AND kind = :kind AND status = 'APPROVED' ORDER BY decidedAt DESC LIMIT 1")
+    abstract suspend fun getApprovedHandover(workItemId: Long, kind: HandoverKind): ConsultantHandoverEntity?
+
+    @Query("SELECT * FROM work_items WHERE locationId = :locationId AND workType = 'PIPE' AND scopeKey = 'PIPE_MAIN' LIMIT 1")
+    abstract suspend fun getPipeWorkItem(locationId: Long): WorkItemEntity?
+
+    @Query("SELECT * FROM work_items WHERE id = :workItemId LIMIT 1")
+    abstract suspend fun getWorkItemById(workItemId: Long): WorkItemEntity?
+
+    @Query("SELECT * FROM consultant_handovers WHERE id = :handoverId LIMIT 1")
+    abstract suspend fun getHandoverById(handoverId: Long): ConsultantHandoverEntity?
+
+    @Transaction
+    open suspend fun submitConsultantHandover(workItemId: Long, kind: HandoverKind, submittedAt: Long, notes: String?): Long {
+        require(submittedAt >= 0) { "Submission time cannot be negative" }
+        val workItem = checkNotNull(getWorkItemById(workItemId)) { "Work item does not exist" }
+        when (kind) {
+            HandoverKind.PIPE_SCOPE -> require(workItem.workType == WorkType.PIPE) { "Pipe scope handover must belong to pipe work" }
+            else -> require(workItem.workType == WorkType.FCU) { "FCU handover must belong to an FCU work item" }
+        }
+        check(getPendingHandover(workItemId, kind) == null) { "A handover of this type is already pending" }
+        if (kind == HandoverKind.VALVE_PACKAGE) {
+            val pipeItem = checkNotNull(getPipeWorkItem(workItem.locationId)) { "Pipe work has not been initialized" }
+            check(getApprovedHandover(pipeItem.id, HandoverKind.PIPE_SCOPE) != null) {
+                "Pipe scope must be approved by the consultant before valve package handover"
+            }
+        }
+        val cleanNotes = notes?.trim()?.takeIf { it.isNotEmpty() }
+        val handoverId = insertConsultantHandoverInternal(
+            ConsultantHandoverEntity(workItemId = workItemId, kind = kind, status = HandoverStatus.PENDING, submittedAt = submittedAt, notes = cleanNotes)
+        )
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "CONSULTANT_HANDOVER_SUBMITTED",
+            occurredAt = submittedAt,
+            relatedType = "CONSULTANT_HANDOVER",
+            relatedId = handoverId,
+            locationId = workItem.locationId,
+            afterJson = "{\"workItemId\":$workItemId,\"kind\":\"$kind\",\"status\":\"PENDING\"}",
+            note = cleanNotes
+        ))
+        return handoverId
+    }
+
+    @Transaction
+    open suspend fun decideConsultantHandover(handoverId: Long, approved: Boolean, decidedAt: Long, notes: String?): Boolean {
+        require(decidedAt >= 0) { "Decision time cannot be negative" }
+        val current = checkNotNull(getHandoverById(handoverId)) { "Handover does not exist" }
+        check(current.status == HandoverStatus.PENDING) { "Only pending handovers can receive a decision" }
+        require(decidedAt >= current.submittedAt) { "Decision time cannot precede submission" }
+        val cleanNotes = notes?.trim()?.takeIf { it.isNotEmpty() }
+        val nextStatus = if (approved) HandoverStatus.APPROVED else HandoverStatus.REJECTED
+        updateConsultantHandoverInternal(current.copy(
+            status = nextStatus,
+            decidedAt = decidedAt,
+            notes = cleanNotes ?: current.notes
+        ))
+        val workItem = checkNotNull(getWorkItemById(current.workItemId))
+        insertActivityEvent(ActivityEventEntity(
+            eventType = if (approved) "CONSULTANT_HANDOVER_APPROVED" else "CONSULTANT_HANDOVER_REJECTED",
+            occurredAt = decidedAt,
+            relatedType = "CONSULTANT_HANDOVER",
+            relatedId = handoverId,
+            locationId = workItem.locationId,
+            beforeJson = "{\"status\":\"PENDING\"}",
+            afterJson = "{\"status\":\"$nextStatus\"}",
+            note = cleanNotes
+        ))
+        return true
+    }
+
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertWorker(worker: WorkerEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertTeam(team: TeamEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) protected abstract suspend fun insertMembershipInternal(membership: TeamMembershipEntity): Long

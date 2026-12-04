@@ -11,6 +11,7 @@ import com.example.chwtracker.data.local.entity.FloorAptCountEntity
 import com.example.chwtracker.data.local.entity.FloorConfigEntity
 import com.example.chwtracker.data.local.entity.UnitRoomConfigEntity
 import com.example.chwtracker.data.local.entity.WorkerEntity
+import com.example.chwtracker.data.local.dao.ChwUnitDao
 
 /**
  * Database version 2 is inferred from the compiled MIGRATION_1_2 symbol.
@@ -30,7 +31,7 @@ import com.example.chwtracker.data.local.entity.WorkerEntity
     version = 2,
     exportSchema = true
 )
-abstract class ChwAppDatabase : RoomDatabase() {
+abstract class ChwAppDatabase : RoomDatabase() {\n    abstract fun chwUnitDao(): ChwUnitDao
     companion object {
         const val DATABASE_NAME = "chw_tracker_offline.db"
 

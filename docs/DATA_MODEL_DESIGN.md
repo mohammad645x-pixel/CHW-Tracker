@@ -121,3 +121,28 @@ Reports are generated from persisted operational records, not from mutable summa
 - Service Area FCUs must be connectable to the existing FCU WorkItem model and the agreed independent FCU workflow. AHU/FAHU are inventory-only until their workflows are defined.
 - Residential UnitFCU remains a configured room-to-FCU relationship. Do not conflate residential room keys with ServiceEquipment names.
 - Full workbook sheets, stable business keys, validation, preview, security, update matching, and transaction rules are defined in [EXCEL_IMPORT_SPEC.md](EXCEL_IMPORT_SPEC.md).
+
+
+## Import-related Room schema evolution plan (not yet applied)
+
+The current Room database is version 1. Before adding import persistence, capture the exact version-1 Room schema from a successful CI build and commit the generated schema snapshot. Then implement and test an explicit version-1-to-version-2 migration.
+
+Proposed version 2 changes:
+1. Add `ProjectEntity.projectCode` as a required stable external key. During migration, backfill existing projects with a deterministic legacy value such as `LEGACY-<existing project id>`; never discard or rename existing project records. Add a unique index after backfill.
+2. Add `ServiceEquipmentEntity` with:
+   - internal generated primary key
+   - projectId foreign key
+   - equipmentName (display value)
+   - normalizedName (trimmed, Locale.ROOT lowercase comparison key)
+   - equipmentType (FCU, FAHU, AHU)
+   - zoneLocationId foreign key to the Part/Zone Location
+   - optional description
+   - createdAt, updatedAt, archivedAt
+   - unique index on projectId + normalizedName
+3. Add nullable `WorkItemEntity.serviceEquipmentId` foreign key to ServiceEquipment. Keep the existing nullable `fcuId` relation for residential UnitFcu. A WorkItem must reference at most one FCU source (residential UnitFcu OR ServiceEquipment FCU), never both. DAO validation enforces that only FCU-type ServiceEquipment can be used as an FCU work scope.
+4. Add indexes for ServiceEquipment project/name and Zone lookup, plus WorkItem serviceEquipmentId.
+5. Existing WorkItem rows keep serviceEquipmentId = null. No existing execution, handover, assignment, or activity rows are rewritten.
+6. Add explicit DAO/repository operations for import matching, inserting/updating master records, and creating service-zone FCU work scopes. Keep all import writes inside one Room transaction.
+7. Do not apply this migration until the version-1 schema snapshot is available and migration tests verify both fresh-install creation and v1 database upgrade.
+
+A project import must never call the current project-structure bootstrap in a way that creates duplicate default towers/floors/levels on top of imported rows. Import must reconcile against stable keys and create exactly one hierarchy.

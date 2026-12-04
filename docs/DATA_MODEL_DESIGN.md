@@ -92,7 +92,7 @@ Reports are generated from persisted operational records, not from mutable summa
 ## Decisions still required before final schema enforcement
 1. Whether unit codes must be unique only within a floor or across the entire project.
 2. Exact order/dependency rules for pipe painting, insulation, and consultant acceptance.
-3. How FCUs are identified/configured within Service Area Zones (counts and labels are entered from site information, never assumed).
+3. Detailed AHU/FAHU work stages and handover workflows (not yet specified). Service equipment identity/location is now defined by EXCEL_IMPORT_SPEC.md.
 
 ## Implementation sequence
 1. Add Room entities, DAO interfaces, and database migrations for master data and history.
@@ -112,3 +112,12 @@ Reports are generated from persisted operational records, not from mutable summa
 - Import is atomic. A failed import must roll back all writes from that import.
 - Stable internal database keys remain primary keys; operator-facing equipment names are business identifiers and must be unique within a project.
 - The final workbook schema and parser/library choice remain implementation decisions; evaluate Android-compatible XLSX support and dependency size before selecting a library.
+
+
+### Service Area equipment and Excel import
+- Add a ServiceEquipment master entity with internal primary key, project ID, operator-supplied EquipmentName, EquipmentType (FCU/FAHU/AHU), Zone location reference, optional description, active/archive state, and created/updated timestamps.
+- EquipmentName is a human-readable business key, not a numeric ID. It is unique within a project after trimming and case-insensitive normalization. Multiple devices of the same type may share a Zone.
+- A ServiceEquipment row references a Zone (Part) whose parent is one of Ground Floor, Podium 01, or Podium 02. Do not model room-level location for this inventory.
+- Service Area FCUs must be connectable to the existing FCU WorkItem model and the agreed independent FCU workflow. AHU/FAHU are inventory-only until their workflows are defined.
+- Residential UnitFCU remains a configured room-to-FCU relationship. Do not conflate residential room keys with ServiceEquipment names.
+- Full workbook sheets, stable business keys, validation, preview, security, update matching, and transaction rules are defined in [EXCEL_IMPORT_SPEC.md](EXCEL_IMPORT_SPEC.md).

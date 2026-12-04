@@ -1,0 +1,82 @@
+package com.example.chwtracker.data.importing
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProjectImportValidatorTest {
+    private fun validDraft(
+        equipmentName: String = "AHU-Podium01-Part04",
+        equipmentZone: String = "Part 04"
+    ): ProjectImportDraft {
+        val levels = listOf(
+            ServiceLevelRow("GF", "Ground Floor", 2),
+            ServiceLevelRow("P01", "Podium 01", 3),
+            ServiceLevelRow("P02", "Podium 02", 4)
+        )
+        val zones = levels.flatMap { level ->
+            (1..15).map { part ->
+                val code = "Part %02d".format(part)
+                ServiceZoneRow(level.code, code, code, 2 + part)
+            }
+        }
+        val towers = (1..6).map { TowerRow("T%02d".format(it), "Tower $it", it + 1) }
+        val floors = towers.flatMap { tower ->
+            (1..13).map { FloorRow(tower.code, it, "Floor $it", it + 1) }
+        }
+        val units = listOf(
+            UnitRow("T01", 3, "0301", ImportedUnitType.APARTMENT, 20),
+            UnitRow("T01", 1, "TH-01", ImportedUnitType.TOWNHOUSE, 21)
+        )
+        val unitFcus = listOf(
+            UnitFcuRow("T01", 3, "0301", "LIVING", "Living", null, 2),
+            UnitFcuRow("T01", 1, "TH-01", "TH-01", "Living Room", null, 3)
+        )
+        return ProjectImportDraft(
+            templateVersion = 1,
+            projectCode = "PROJECT-01",
+            projectName = "Test Project",
+            serviceLevels = levels,
+            serviceZones = zones,
+            towers = towers,
+            floors = floors,
+            units = units,
+            unitFcus = unitFcus,
+            serviceEquipment = listOf(ServiceEquipmentRow(equipmentName, ImportedEquipmentType.AHU, "P01", equipmentZone, null, 2))
+        )
+    }
+
+    @Test fun validWorkbookRowsPassValidation() {
+        assertTrue(ProjectImportValidator().validate(validDraft()).isValid)
+    }
+
+    @Test fun nonNumericDistinctiveEquipmentNameIsAccepted() {
+        assertTrue(ProjectImportValidator().validate(validDraft("Fresh-Air-East", "Part 04")).isValid)
+    }
+
+    @Test fun duplicateEquipmentNamesAreRejectedCaseInsensitively() {
+        val draft = validDraft().copy(serviceEquipment = listOf(
+            ServiceEquipmentRow("AHU-01", ImportedEquipmentType.AHU, "P01", "Part 04", null, 2),
+            ServiceEquipmentRow(" ahu-01 ", ImportedEquipmentType.FCU, "P01", "Part 05", null, 3)
+        ))
+        assertFalse(ProjectImportValidator().validate(draft).isValid)
+    }
+
+    @Test fun unknownZoneIsRejected() {
+        assertFalse(ProjectImportValidator().validate(validDraft(equipmentZone = "Part 99")).isValid)
+    }
+
+    @Test fun unitTypeMustMatchFloorNumber() {
+        val draft = validDraft().copy(units = listOf(
+            UnitRow("T01", 3, "0301", ImportedUnitType.TOWNHOUSE, 12)
+        ))
+        assertFalse(ProjectImportValidator().validate(draft).isValid)
+    }
+
+    @Test fun apartmentRejectsRoomOutsideFixedCatalog() {
+        val draft = validDraft().copy(unitFcus = listOf(
+            UnitFcuRow("T01", 3, "0301", "KITCHEN", "Kitchen", null, 15)
+        ))
+        assertFalse(ProjectImportValidator().validate(draft).isValid)
+    }
+}

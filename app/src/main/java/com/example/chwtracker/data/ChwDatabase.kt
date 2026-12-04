@@ -1412,6 +1412,7 @@ abstract class ChwDao {
     open suspend fun createTeam(name: String, createdAt: Long): Long {
         com.example.chwtracker.domain.WorkforceRules.validateTimestamp(createdAt)
         val cleanName = com.example.chwtracker.domain.WorkforceRules.validateTeamName(name)
+        check(!activeTeamNameExists(cleanName, -1L)) { "An active team already uses this name" }
         val id = insertTeam(TeamEntity(name = cleanName, createdAt = createdAt))
         insertActivityEvent(ActivityEventEntity(
             eventType = "TEAM_CREATED", occurredAt = createdAt, relatedType = "TEAM",

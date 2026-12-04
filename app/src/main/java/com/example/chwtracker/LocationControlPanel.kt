@@ -39,11 +39,15 @@ fun LocationControlPanel(locationId: Long, dao: ChwDao) {
     var priorityMenu by remember { mutableStateOf(false) }
     var statusMenu by remember { mutableStateOf(false) }
     var loading by remember(locationId) { mutableStateOf(true) }
+    var loadSucceeded by remember(locationId) { mutableStateOf(false) }
+    var loadAttempt by remember(locationId) { mutableStateOf(0) }
     var saving by remember { mutableStateOf(false) }
     var message by remember(locationId) { mutableStateOf("") }
 
-    LaunchedEffect(locationId) {
+    LaunchedEffect(locationId, loadAttempt) {
         loading = true
+        loadSucceeded = false
+        message = ""
         try {
             dao.getLocationControl(locationId)?.let { saved ->
                 ready = saved.isReady
@@ -51,7 +55,8 @@ fun LocationControlPanel(locationId: Long, dao: ChwDao) {
                 executionOrder = saved.executionOrder.toString()
                 status = saved.status
             }
-        } catch (error: Throwable) {
+            loadSucceeded = true
+        } catch (error: Exception) {
             message = error.message ?: "Could not load location controls"
         } finally {
             loading = false
@@ -63,10 +68,10 @@ fun LocationControlPanel(locationId: Long, dao: ChwDao) {
             Text("Location control", style = MaterialTheme.typography.titleMedium)
             Text("Readiness, priority and execution status are independent controls.", style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = !loading && !saving, onClick = { ready = !ready }) {
+                OutlinedButton(enabled = !loading && loadSucceeded && !saving, onClick = { ready = !ready }) {
                     Text(if (ready) "Ready" else "Not Ready")
                 }
-                OutlinedButton(enabled = !loading && !saving, onClick = { priorityMenu = true }) {
+                OutlinedButton(enabled = !loading && loadSucceeded && !saving, onClick = { priorityMenu = true }) {
                     Text("Priority: ${priority.name}")
                 }
                 DropdownMenu(expanded = priorityMenu, onDismissRequest = { priorityMenu = false }) {
@@ -86,7 +91,7 @@ fun LocationControlPanel(locationId: Long, dao: ChwDao) {
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
-            OutlinedButton(enabled = !loading && !saving, onClick = { statusMenu = true }) {
+            OutlinedButton(enabled = !loading && loadSucceeded && !saving, onClick = { statusMenu = true }) {
                 Text("Execution status: ${status?.name?.replace('_', ' ') ?: "Not set"}")
             }
             DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
@@ -99,7 +104,7 @@ fun LocationControlPanel(locationId: Long, dao: ChwDao) {
                 }
             }
             Button(
-                enabled = !loading && !saving && (executionOrder.toIntOrNull() ?: 0) >= 1,
+                enabled = !loading && loadSucceeded && !saving && (executionOrder.toIntOrNull() ?: 0) >= 1,
                 onClick = {
                     scope.launch {
                         saving = true
@@ -122,7 +127,10 @@ fun LocationControlPanel(locationId: Long, dao: ChwDao) {
                 }
             ) { Text(if (saving) "Saving…" else "Save controls") }
             if (message.isNotBlank()) {
-                Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (!loading && !loadSucceeded) {
+                OutlinedButton(enabled = !saving, onClick = { loadAttempt++ }) { Text("Retry loading controls") }
             }
         }
     }

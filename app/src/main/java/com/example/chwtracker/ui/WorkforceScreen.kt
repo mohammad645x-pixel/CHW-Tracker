@@ -39,6 +39,7 @@ import com.example.chwtracker.data.LocationEntity
 import com.example.chwtracker.data.PlanKind
 import com.example.chwtracker.data.DailyPlanEntity
 import com.example.chwtracker.data.PlannedAssignmentDraft
+import com.example.chwtracker.data.PlannedAssignmentEntity
 import com.example.chwtracker.data.PlannedWorkerPosition
 import com.example.chwtracker.data.WorkTrackingRepository
 import kotlinx.coroutines.launch
@@ -396,6 +397,7 @@ private fun DailyPlanningPanel(
     var attendance by remember { mutableStateOf<Map<Long, AttendanceStatus>>(emptyMap()) }
     var plan by remember { mutableStateOf<DailyPlanEntity?>(null) }
     var drafts by remember { mutableStateOf<List<PlannedAssignmentDraft>>(emptyList()) }
+    var storedAssignments by remember { mutableStateOf<List<PlannedAssignmentEntity>>(emptyList()) }
     var selectedLocationId by remember { mutableStateOf<Long?>(null) }
     var workType by remember { mutableStateOf(WorkType.PIPE) }
     var stageKey by remember { mutableStateOf(WorkTrackingRepository.PIPE_STAGES.first()) }
@@ -414,7 +416,8 @@ private fun DailyPlanningPanel(
             attendance = dao.getAttendanceForDate(planDate).associate { it.workerId to it.status }
             plan = dao.getDailyPlan(planDate, kind)
             val existing = plan
-            drafts = if (existing == null) emptyList() else dao.getPlannedAssignments(existing.id).map { assignment ->
+            storedAssignments = if (existing == null) emptyList() else dao.getPlannedAssignments(existing.id)
+            drafts = storedAssignments.map { assignment ->
                 PlannedAssignmentDraft(
                     locationId = assignment.locationId,
                     workType = assignment.workType,
@@ -577,6 +580,29 @@ private fun DailyPlanningPanel(
                             Text("${index + 1}. ${location?.displayName ?: "Location"} • ${draft.workType.name}", style = MaterialTheme.typography.titleSmall)
                             Text(draft.stageKey, style = MaterialTheme.typography.bodySmall)
                             Text("${draft.workers.count { !it.isVacantPosition }} assigned • ${draft.workers.count { it.isVacantPosition }} vacant", style = MaterialTheme.typography.bodySmall)
+                            val stored = storedAssignments.getOrNull(index)
+                            if (stored?.workGroupId != null) {
+                                Text("Started • Work group #${stored.workGroupId}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                            } else if (kind == PlanKind.ACTUAL && plan?.finalizedAt != null && stored != null) {
+                                Button(
+                                    enabled = !loading && draft.workers.any { !it.isVacantPosition },
+                                    onClick = {
+                                        scope.launch {
+                                            loading = true
+                                            try {
+                                                dao.startPlannedAssignment(stored.id, "PLAN-${planDate}-${index + 1}", System.currentTimeMillis())
+                                                revision++
+                                                onSaved()
+                                            } catch (e: Exception) {
+                                                error = e.message ?: "Could not start planned task"
+                                            } finally {
+                                                loading = false
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Start this planned task") }
+                            }
                             if (selectedWorkerIds.isNotEmpty()) {
                                 OutlinedButton(
                                     enabled = plan?.finalizedAt == null,

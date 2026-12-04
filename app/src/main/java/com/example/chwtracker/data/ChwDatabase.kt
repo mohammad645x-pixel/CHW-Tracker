@@ -20,6 +20,7 @@ import com.example.chwtracker.domain.ServiceEquipmentRules
 import com.example.chwtracker.data.importing.ImportedEquipmentType
 import com.example.chwtracker.data.importing.ImportedUnitType
 import com.example.chwtracker.data.importing.ProjectImportDraft
+import com.example.chwtracker.data.importing.ProjectImportValidator
 
 /** Persisted domain values. Keep these stable; changing a stored name requires a migration. */
 enum class AreaType { SERVICE, RESIDENTIAL }
@@ -272,6 +273,8 @@ abstract class ChwDao {
     open suspend fun importNewProject(draft: ProjectImportDraft, importedAt: Long): Long {
         require(importedAt >= 0) { "Import timestamp cannot be negative" }
         require(draft.templateVersion == 1) { "Unsupported workbook template version" }
+        val validation = ProjectImportValidator().validate(draft)
+        require(validation.isValid) { "Workbook validation failed inside the import transaction; no project was created." }
         val projectCode = draft.projectCode.trim()
         val normalizedProjectCode = projectCode.lowercase(java.util.Locale.ROOT)
         require(projectCode.isNotEmpty() && draft.projectName.isNotBlank()) { "Project code and name are required" }

@@ -85,7 +85,7 @@ fun ProjectImportPreviewPanel() {
         ) {
             Text("Excel Project Workbook", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Select a CHW Tracker .xlsx workbook to read it safely and preview row validation. This step does not write to the project database.",
+                "Select a CHW Tracker .xlsx workbook to validate it, preview changes, then explicitly import a new project or update an existing one.",
                 style = MaterialTheme.typography.bodySmall
             )
             Button(
@@ -199,7 +199,7 @@ fun ProjectImportPreviewPanel() {
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text("Update preview · " + diff.existingProjectName + " → " + diff.incomingProjectName, style = MaterialTheme.typography.titleSmall)
-                                    Text("New units: " + diff.newUnits + " · New FCUs: " + diff.newUnitFcus + " · New service equipment: " + diff.newServiceEquipment, style = MaterialTheme.typography.bodySmall)
+                                    Text("New levels: " + diff.newServiceLevels + " · New Parts: " + diff.newServiceZones + " · New towers: " + diff.newTowers + " · New floors: " + diff.newFloors, style = MaterialTheme.typography.bodySmall)\n                                    Text("New units: " + diff.newUnits + " · New FCUs: " + diff.newUnitFcus + " · New service equipment: " + diff.newServiceEquipment, style = MaterialTheme.typography.bodySmall)
                                     if (diff.equipmentMoves.isNotEmpty()) {
                                         Text("Equipment location changes:", style = MaterialTheme.typography.labelLarge)
                                         diff.equipmentMoves.forEach { Text("• " + it, style = MaterialTheme.typography.bodySmall) }
@@ -211,7 +211,7 @@ fun ProjectImportPreviewPanel() {
                                         Text("No equipment moves detected.", style = MaterialTheme.typography.bodySmall)
                                     }
                                     Text(
-                                        "Existing unit FCU identities are retained. Missing rows are not deleted. Changes to equipment type with execution history are blocked.",
+                                        "Existing FCU identities are retained; FCU additions are blocked when that unit has execution history. Omitted rows are never deleted. Equipment type changes with execution history are blocked.",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                     Button(

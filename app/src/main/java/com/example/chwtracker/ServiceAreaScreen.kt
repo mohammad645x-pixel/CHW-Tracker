@@ -36,7 +36,7 @@ import com.example.chwtracker.data.WorkTrackingRepository
 import kotlinx.coroutines.launch
 
 @Composable
-fun ServiceAreaScreen(initialLocationId: Long? = null) {
+fun ServiceAreaScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = remember { ChwDatabaseProvider.get(context).chwDao() }
@@ -97,6 +97,7 @@ fun ServiceAreaScreen(initialLocationId: Long? = null) {
             message = error.message ?: "Could not open alert target."
         } finally {
             busy = false
+            onLocationConsumed()
         }
     }
 

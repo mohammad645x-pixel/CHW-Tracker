@@ -15,6 +15,7 @@ import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Update
+import org.json.JSONObject
 import com.example.chwtracker.domain.AssignmentTimelineRules
 import com.example.chwtracker.domain.ServiceEquipmentRules
 import com.example.chwtracker.data.importing.ImportedEquipmentType
@@ -381,7 +382,7 @@ abstract class ChwDao {
             )
         }
         insertActivityEvent(
-            ActivityEventEntity(eventType = "PROJECT_IMPORTED", occurredAt = importedAt, relatedType = "PROJECT", relatedId = projectId, afterJson = """{"projectCode":"${projectCode}","templateVersion":${draft.templateVersion},"units":${draft.units.size},"unitFcus":${draft.unitFcus.size},"serviceEquipment":${draft.serviceEquipment.size}}""", note = "Project created from validated XLSX workbook")
+            ActivityEventEntity(eventType = "PROJECT_IMPORTED", occurredAt = importedAt, relatedType = "PROJECT", relatedId = projectId, afterJson = JSONObject().put("projectCode", projectCode).put("templateVersion", draft.templateVersion).put("units", draft.units.size).put("unitFcus", draft.unitFcus.size).put("serviceEquipment", draft.serviceEquipment.size).toString(), note = "Project created from validated XLSX workbook")
         )
         return projectId
     }
@@ -604,7 +605,7 @@ abstract class ChwDao {
         require(actualMoves == approvedMoves) {
             "Equipment move preview is out of date. Review the latest preview before applying this update."
         }
-        insertActivityEvent(ActivityEventEntity(eventType = "PROJECT_UPDATED_FROM_XLSX", occurredAt = updatedAt, relatedType = "PROJECT", relatedId = project.id, beforeJson = "{\"projectName\":\"" + project.name + "\"}", afterJson = "{\"projectName\":\"" + draft.projectName.trim() + "\",\"projectCode\":\"" + code + "\"}", note = "Workbook update; omitted rows were preserved"))
+        insertActivityEvent(ActivityEventEntity(eventType = "PROJECT_UPDATED_FROM_XLSX", occurredAt = updatedAt, relatedType = "PROJECT", relatedId = project.id, beforeJson = JSONObject().put("projectName", project.name).toString(), afterJson = JSONObject().put("projectName", draft.projectName.trim()).put("projectCode", code).toString(), note = "Workbook update; omitted rows were preserved"))
         return project.id
     }
 

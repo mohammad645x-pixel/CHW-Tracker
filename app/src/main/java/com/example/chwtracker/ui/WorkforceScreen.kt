@@ -283,7 +283,7 @@ private fun WorkGroupAssignmentPanel(
             }
             DropdownMenu(expanded = locationMenu, onDismissRequest = { locationMenu = false }) {
                 locations.forEach { location ->
-                    DropdownMenuItem(text = { Text("\${location.displayName} (\${location.code})") }, onClick = { selectedLocationId = location.id; locationMenu = false })
+                    DropdownMenuItem(text = { Text("${location.displayName} (${location.code})") }, onClick = { selectedLocationId = location.id; locationMenu = false })
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

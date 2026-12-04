@@ -222,7 +222,7 @@ private fun WorkGroupAssignmentPanel(
             OutlinedTextField(value = groupName, onValueChange = { groupName = it }, label = { Text("Group name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedButton(onClick = { locationMenu = true }, enabled = locations.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
                 val selected = locations.firstOrNull { it.id == selectedLocationId }
-                Text(selected?.let { "\${it.displayName} (\${it.code})" } ?: "Select work location")
+                Text(selected?.let { "${it.displayName} (${it.code})" } ?: "Select work location")
             }
             DropdownMenu(expanded = locationMenu, onDismissRequest = { locationMenu = false }) {
                 locations.forEach { location ->
@@ -247,7 +247,7 @@ private fun WorkGroupAssignmentPanel(
                     }
                 }
             }
-            Text("Available workers (\${availableWorkers.size})", style = MaterialTheme.typography.labelLarge)
+            Text("Available workers (${availableWorkers.size})", style = MaterialTheme.typography.labelLarge)
             if (availableWorkers.isEmpty()) Text("Mark workers Present before assigning them.", style = MaterialTheme.typography.bodySmall)
             availableWorkers.forEach { row ->
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {

@@ -1081,6 +1081,245 @@ abstract class ChwDao {
         }
         return insertMembershipInternal(TeamMembershipEntity(workerId = workerId, teamId = newTeamId, startedAt = movedAt))
     }
+
+    // Workforce master data and immutable operational history.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertWorkGroupInternal(group: WorkGroupEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertWorkGroupMemberInternal(member: WorkGroupMemberEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertAttendanceInternal(attendance: AttendanceEntity): Long
+
+    @Update
+    protected abstract suspend fun updateAttendanceInternal(attendance: AttendanceEntity)
+
+    @Update
+    protected abstract suspend fun updateWorkerInternal(worker: WorkerEntity)
+
+    @Update
+    protected abstract suspend fun updateTeamInternal(team: TeamEntity)
+
+    @Query("SELECT * FROM workers WHERE id = :workerId LIMIT 1")
+    abstract suspend fun getWorkerById(workerId: Long): WorkerEntity?
+
+    @Query("SELECT * FROM teams WHERE id = :teamId AND archivedAt IS NULL LIMIT 1")
+    abstract suspend fun getActiveTeamById(teamId: Long): TeamEntity?
+
+    @Query("SELECT * FROM teams WHERE archivedAt IS NULL ORDER BY name COLLATE NOCASE")
+    abstract suspend fun getActiveTeams(): List<TeamEntity>
+
+    @Query("SELECT * FROM team_memberships WHERE teamId = :teamId AND endedAt IS NULL ORDER BY startedAt")
+    abstract suspend fun getActiveTeamMembers(teamId: Long): List<TeamMembershipEntity>
+
+    @Query("SELECT * FROM attendance WHERE workerId = :workerId AND workDate = :workDate LIMIT 1")
+    abstract suspend fun getAttendance(workerId: Long, workDate: String): AttendanceEntity?
+
+    @Query("SELECT * FROM attendance WHERE workDate = :workDate ORDER BY workerId")
+    abstract suspend fun getAttendanceForDate(workDate: String): List<AttendanceEntity>
+
+    @Query("SELECT * FROM work_groups WHERE endedAt IS NULL ORDER BY createdAt DESC")
+    abstract suspend fun getActiveWorkGroups(): List<WorkGroupEntity>
+
+    @Query("SELECT * FROM work_group_members WHERE workGroupId = :groupId AND endedAt IS NULL ORDER BY startedAt")
+    abstract suspend fun getActiveWorkGroupMembers(groupId: Long): List<WorkGroupMemberEntity>
+
+    @Query("SELECT * FROM work_group_members WHERE workerId = :workerId AND endedAt IS NULL LIMIT 1")
+    abstract suspend fun getActiveWorkGroupMembership(workerId: Long): WorkGroupMemberEntity?
+
+    @Query("SELECT * FROM worker_assignments WHERE workGroupId = :groupId AND endedAt IS NULL ORDER BY workerId")
+    abstract suspend fun getActiveAssignmentsForGroup(groupId: Long): List<WorkerAssignmentEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM workers WHERE workerCode = :workerCode)")
+    protected abstract suspend fun workerCodeExists(workerCode: String): Boolean
+
+    @Query("SELECT COUNT(*) FROM team_memberships WHERE teamId = :teamId AND endedAt IS NULL")
+    protected abstract suspend fun countActiveTeamMembers(teamId: Long): Int
+
+    @Query("UPDATE work_group_members SET endedAt = :endedAt WHERE id = :memberId AND endedAt IS NULL")
+    protected abstract suspend fun closeWorkGroupMember(memberId: Long, endedAt: Long): Int
+
+    @Query("UPDATE work_groups SET endedAt = :endedAt WHERE id = :groupId AND endedAt IS NULL")
+    protected abstract suspend fun closeWorkGroup(groupId: Long, endedAt: Long): Int
+
+    @Transaction
+    open suspend fun createTeam(name: String, createdAt: Long): Long {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(createdAt)
+        val cleanName = com.example.chwtracker.domain.WorkforceRules.validateTeamName(name)
+        val id = insertTeam(TeamEntity(name = cleanName, createdAt = createdAt))
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "TEAM_CREATED", occurredAt = createdAt, relatedType = "TEAM",
+            relatedId = id, afterJson = JSONObject().put("name", cleanName).toString()
+        ))
+        return id
+    }
+
+    @Transaction
+    open suspend fun createWorkerWithPrimaryTeam(worker: WorkerEntity, teamId: Long): Long {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(worker.createdAt)
+        val code = com.example.chwtracker.domain.WorkforceRules.normalizeWorkerCode(worker.workerCode)
+        val name = com.example.chwtracker.domain.WorkforceRules.validateWorkerName(worker.fullName)
+        require(worker.archivedAt == null) { "A new worker cannot be archived" }
+        check(getActiveTeamById(teamId) != null) { "Select an active primary team" }
+        check(!workerCodeExists(code)) { "Worker ID already exists" }
+        val workerId = insertWorker(worker.copy(workerCode = code, fullName = name))
+        insertMembershipInternal(TeamMembershipEntity(workerId = workerId, teamId = teamId, startedAt = worker.createdAt))
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "WORKER_CREATED", occurredAt = worker.createdAt, relatedType = "WORKER",
+            relatedId = workerId, workerId = workerId, teamId = teamId,
+            afterJson = JSONObject().put("workerCode", code).put("fullName", name)
+                .put("jobTitle", worker.jobTitle.name).toString()
+        ))
+        return workerId
+    }
+
+    @Transaction
+    open suspend fun changeWorkerPrimaryTeam(workerId: Long, newTeamId: Long, changedAt: Long): Long {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(changedAt)
+        val worker = checkNotNull(getWorkerById(workerId)) { "Worker does not exist" }
+        check(worker.archivedAt == null) { "Archived workers cannot be moved" }
+        val team = checkNotNull(getActiveTeamById(newTeamId)) { "Target team is unavailable" }
+        val old = getPrimaryMembership(workerId)
+        check(old?.teamId != newTeamId) { "Worker already belongs to this primary team" }
+        val oldTeamId = old?.teamId
+        val membershipId = moveWorkerToTeam(workerId, newTeamId, changedAt)
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "WORKER_PRIMARY_TEAM_CHANGED", occurredAt = changedAt,
+            relatedType = "WORKER", relatedId = workerId, workerId = workerId, teamId = newTeamId,
+            beforeJson = JSONObject().put("teamId", oldTeamId).toString(),
+            afterJson = JSONObject().put("teamId", team.id).toString()
+        ))
+        return membershipId
+    }
+
+    @Transaction
+    open suspend fun removeWorkerFromPrimaryTeam(workerId: Long, removedAt: Long) {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(removedAt)
+        val current = checkNotNull(getPrimaryMembership(workerId)) { "Worker has no active primary team" }
+        check(removedAt >= current.startedAt) { "Removal time cannot precede team membership" }
+        check(closeMembership(current.id, removedAt) == 1) { "Primary team membership changed" }
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "WORKER_REMOVED_FROM_TEAM", occurredAt = removedAt,
+            relatedType = "WORKER", relatedId = workerId, workerId = workerId, teamId = current.teamId,
+            beforeJson = JSONObject().put("teamId", current.teamId).toString()
+        ))
+    }
+
+    @Transaction
+    open suspend fun recordAttendance(workerId: Long, workDate: String, status: AttendanceStatus, recordedAt: Long, note: String? = null): Long {
+        com.example.chwtracker.domain.WorkforceRules.validateAttendanceDate(workDate)
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(recordedAt)
+        val worker = checkNotNull(getWorkerById(workerId)) { "Worker does not exist" }
+        check(worker.archivedAt == null) { "Archived workers cannot receive attendance" }
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val existing = getAttendance(workerId, workDate)
+        val id = if (existing == null) {
+            insertAttendanceInternal(AttendanceEntity(
+                workerId = workerId, workDate = workDate, status = status,
+                recordedAt = recordedAt, note = cleanNote
+            ))
+        } else {
+            updateAttendanceInternal(existing.copy(status = status, recordedAt = recordedAt, note = cleanNote))
+            existing.id
+        }
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "ATTENDANCE_RECORDED", occurredAt = recordedAt,
+            relatedType = "WORKER", relatedId = workerId, workerId = workerId,
+            beforeJson = existing?.let { JSONObject().put("status", it.status.name).toString() },
+            afterJson = JSONObject().put("date", workDate).put("status", status.name).toString(),
+            note = cleanNote
+        ))
+        return id
+    }
+
+    /**
+     * Creates a temporary group and starts its workers on one location/stage atomically.
+     * Each worker must be present, active and free of another active assignment.
+     */
+    @Transaction
+    open suspend fun createAndAssignWorkGroup(
+        name: String,
+        workerIds: List<Long>,
+        locationId: Long,
+        workType: WorkType,
+        stageKey: String,
+        startedAt: Long
+    ): Long {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(startedAt)
+        com.example.chwtracker.domain.WorkforceRules.requireGroupMembersNotEmpty(workerIds)
+        val cleanName = com.example.chwtracker.domain.WorkforceRules.validateTeamName(name)
+        require(stageKey.isNotBlank() && stageKey.length <= 120) { "A valid work stage is required" }
+        check(getLocation(locationId) != null) { "Work location does not exist" }
+        workerIds.forEach { id ->
+            val worker = checkNotNull(getWorkerById(id)) { "Worker $id does not exist" }
+            check(worker.archivedAt == null) { "Archived workers cannot be assigned" }
+            check(getActiveAssignment(id) == null) { "Worker ${worker.fullName} already has an active assignment" }
+            val latest = getLatestAssignment(id)
+            com.example.chwtracker.domain.AssignmentTimelineRules.requireValidNewStart(startedAt, latest?.endedAt)
+        }
+        val groupId = insertWorkGroupInternal(WorkGroupEntity(name = cleanName, createdAt = startedAt))
+        workerIds.forEach { id ->
+            insertWorkGroupMemberInternal(WorkGroupMemberEntity(workGroupId = groupId, workerId = id, startedAt = startedAt))
+            insertAssignmentInternal(WorkerAssignmentEntity(
+                workerId = id, workGroupId = groupId, locationId = locationId,
+                workType = workType, stageKey = stageKey.trim(), startedAt = startedAt
+            ))
+        }
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "WORK_GROUP_ASSIGNED", occurredAt = startedAt,
+            relatedType = "WORK_GROUP", relatedId = groupId, locationId = locationId,
+            afterJson = JSONObject().put("name", cleanName).put("workerIds", workerIds)
+                .put("workType", workType.name).put("stageKey", stageKey.trim()).toString()
+        ))
+        return groupId
+    }
+
+    /** Transfers one worker immediately; the old assignment is closed, never completed. */
+    @Transaction
+    open suspend fun transferWorkerWithEvent(workerId: Long, newAssignment: WorkerAssignmentEntity, transferredAt: Long): Long {
+        val old = getActiveAssignment(workerId)
+        val newId = transferWorker(workerId, newAssignment, transferredAt)
+        old?.let { previous ->
+            val oldGroupMember = getActiveWorkGroupMembership(workerId)
+            if (oldGroupMember != null && oldGroupMember.workGroupId == previous.workGroupId) {
+                closeWorkGroupMember(oldGroupMember.id, transferredAt)
+            }
+        }
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "WORKER_ASSIGNMENT_TRANSFERRED", occurredAt = transferredAt,
+            relatedType = "WORKER", relatedId = workerId, workerId = workerId,
+            locationId = newAssignment.locationId,
+            beforeJson = old?.let { JSONObject().put("locationId", it.locationId)
+                .put("workType", it.workType.name).put("stageKey", it.stageKey).toString() },
+            afterJson = JSONObject().put("locationId", newAssignment.locationId)
+                .put("workType", newAssignment.workType.name).put("stageKey", newAssignment.stageKey).toString(),
+            note = "Previous task remains incomplete unless separately confirmed"
+        ))
+        return newId
+    }
+
+    @Transaction
+    open suspend fun closeTemporaryWorkGroup(groupId: Long, endedAt: Long) {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(endedAt)
+        val group = checkNotNull(getActiveWorkGroups().firstOrNull { it.id == groupId }) { "Active work group does not exist" }
+        val members = getActiveWorkGroupMembers(groupId)
+        members.forEach { member ->
+            val assignment = getActiveAssignment(member.workerId)
+            if (assignment != null && assignment.workGroupId == groupId) {
+                check(endedAt >= assignment.startedAt) { "Group end time cannot precede assignment" }
+                check(closeAssignment(assignment.id, endedAt) == 1) { "Worker assignment changed" }
+            }
+            check(closeWorkGroupMember(member.id, endedAt) == 1) { "Group membership changed" }
+        }
+        check(closeWorkGroup(groupId, endedAt) == 1) { "Work group changed" }
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "WORK_GROUP_CLOSED", occurredAt = endedAt,
+            relatedType = "WORK_GROUP", relatedId = group.id,
+            note = "Temporary group closed; work stage was not marked complete"
+        ))
+    }
+
 }
 
 @Database(

@@ -299,7 +299,12 @@ class XlsxProjectWorkbookReader(
                 }
             }
             override fun characters(ch: CharArray, start: Int, length: Int) {
-                if (inItem && inText) value.append(ch, start, length)
+                if (inItem && inText) {
+                    if (value.length + length > maxCellLength) {
+                        throw XlsxImportException("Workbook contains a shared string exceeding the text limit.")
+                    }
+                    value.append(ch, start, length)
+                }
             }
             override fun endElement(uri: String?, localName: String?, qName: String) {
                 when (qName.substringAfter(':')) {

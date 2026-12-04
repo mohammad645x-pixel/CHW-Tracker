@@ -209,3 +209,20 @@ Operator can cancel before confirmation.
 - Set practical resource limits based on parser and expected workbook size.
 - Design controlled changes to unit FCUs after operational history exists.
 - Define AHU/FAHU workflows only after operator requirements are provided.
+
+## 11. Implementation status
+
+Implemented on the feature branch:
+- A bounded XLSX package reader using ZIP + hardened SAX XML parsing; no third-party spreadsheet runtime is added to the APK.
+- Rejects unsafe ZIP paths, duplicate entries, macro binaries, external-link packages, unsupported worksheet sets, formula-based required values, unsupported headers, and data placed outside documented columns.
+- Applies limits for ZIP entries, expanded package size, per-entry size, worksheet rows/cells, shared strings, and cell text length.
+- Preserves text identifiers such as UnitCode values with leading zeros and rejects numeric-typed identifiers where Excel may have discarded formatting.
+- Maps all nine documented sheets into `ProjectImportDraft`, then runs the existing pure `ProjectImportValidator`.
+- The Units/Project Setup screen now offers a Storage Access Framework picker and a validation preview with counts and row-level issues. Parsing and validation run on the IO dispatcher.
+
+Not yet implemented:
+- The atomic Room persistence transaction for New Project and Update Project modes.
+- Full before/after update preview and the history-protection decision workflow.
+- A downloadable blank workbook template and example workbook.
+
+The preview is deliberately read-only at this stage. A successful validation does not write or modify project records. Do not present the import workflow as complete until the persistence and update safeguards are implemented and tested.

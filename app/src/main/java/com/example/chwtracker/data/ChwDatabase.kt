@@ -1,0 +1,207 @@
+package com.example.chwtracker.data
+
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
+import androidx.room.Update
+
+/** Persisted domain values. Keep these stable; changing a stored name requires a migration. */
+enum class AreaType { SERVICE, RESIDENTIAL }
+enum class LocationType { SERVICE_LEVEL, ZONE, TOWER, FLOOR, APARTMENT, TOWNHOUSE }
+enum class UnitType { APARTMENT, TOWNHOUSE }
+enum class WorkerJobTitle { FOREMAN, CHARGE_HAND, PIPE_FITTER, HELPER }
+enum class AttendanceStatus { PRESENT, ABSENT }
+enum class Priority { HIGH, MEDIUM, LOW }
+enum class ExecutionStatus { NOT_READY, READY, IN_PROGRESS, ON_HOLD, COMPLETED }
+enum class WorkType { PIPE, FCU }
+enum class HandoverStatus { PENDING, APPROVED, REJECTED }
+enum class HandoverKind { PIPE_SCOPE, FCU_INSTALLATION, VALVE_PACKAGE, FCU_INSULATION }
+enum class PlanKind { ORIGINAL, ACTUAL }
+
+class ChwConverters {
+    @TypeConverter fun areaType(value: AreaType?): String? = value?.name
+    @TypeConverter fun areaType(value: String?): AreaType? = value?.let(AreaType::valueOf)
+    @TypeConverter fun locationType(value: LocationType?): String? = value?.name
+    @TypeConverter fun locationType(value: String?): LocationType? = value?.let(LocationType::valueOf)
+    @TypeConverter fun unitType(value: UnitType?): String? = value?.name
+    @TypeConverter fun unitType(value: String?): UnitType? = value?.let(UnitType::valueOf)
+    @TypeConverter fun workerJobTitle(value: WorkerJobTitle?): String? = value?.name
+    @TypeConverter fun workerJobTitle(value: String?): WorkerJobTitle? = value?.let(WorkerJobTitle::valueOf)
+    @TypeConverter fun attendanceStatus(value: AttendanceStatus?): String? = value?.name
+    @TypeConverter fun attendanceStatus(value: String?): AttendanceStatus? = value?.let(AttendanceStatus::valueOf)
+    @TypeConverter fun priority(value: Priority?): String? = value?.name
+    @TypeConverter fun priority(value: String?): Priority? = value?.let(Priority::valueOf)
+    @TypeConverter fun executionStatus(value: ExecutionStatus?): String? = value?.name
+    @TypeConverter fun executionStatus(value: String?): ExecutionStatus? = value?.let(ExecutionStatus::valueOf)
+    @TypeConverter fun workType(value: WorkType?): String? = value?.name
+    @TypeConverter fun workType(value: String?): WorkType? = value?.let(WorkType::valueOf)
+    @TypeConverter fun handoverStatus(value: HandoverStatus?): String? = value?.name
+    @TypeConverter fun handoverStatus(value: String?): HandoverStatus? = value?.let(HandoverStatus::valueOf)
+    @TypeConverter fun handoverKind(value: HandoverKind?): String? = value?.name
+    @TypeConverter fun handoverKind(value: String?): HandoverKind? = value?.let(HandoverKind::valueOf)
+    @TypeConverter fun planKind(value: PlanKind?): String? = value?.name
+    @TypeConverter fun planKind(value: String?): PlanKind? = value?.let(PlanKind::valueOf)
+}
+
+@Entity(tableName = "projects")
+data class ProjectEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val createdAt: Long,
+    val archivedAt: Long? = null
+)
+
+@Entity(tableName = "site_areas", foreignKeys = [ForeignKey(entity = ProjectEntity::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("projectId")])
+data class SiteAreaEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val name: String,
+    val type: AreaType
+)
+
+@Entity(tableName = "locations", foreignKeys = [
+    ForeignKey(entity = SiteAreaEntity::class, parentColumns = ["id"], childColumns = ["siteAreaId"], onDelete = ForeignKey.RESTRICT),
+    ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["parentLocationId"], onDelete = ForeignKey.RESTRICT)
+], indices = [Index("siteAreaId"), Index("parentLocationId"), Index(value = ["parentLocationId", "code"])])
+data class LocationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val siteAreaId: Long,
+    val parentLocationId: Long? = null,
+    val type: LocationType,
+    val code: String,
+    val displayName: String,
+    val createdAt: Long,
+    val archivedAt: Long? = null
+)
+
+@Entity(tableName = "unit_configurations", foreignKeys = [ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT)], indices = [Index(value = ["locationId"], unique = true)])
+data class UnitConfigurationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val locationId: Long,
+    val unitType: UnitType,
+    val copiedFromUnitId: Long? = null,
+    val createdAt: Long
+)
+
+@Entity(tableName = "unit_rooms", foreignKeys = [ForeignKey(entity = UnitConfigurationEntity::class, parentColumns = ["id"], childColumns = ["unitId"], onDelete = ForeignKey.RESTRICT)], indices = [Index(value = ["unitId", "roomKey"], unique = true)])
+data class UnitRoomEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val unitId: Long,
+    val roomKey: String,
+    val displayName: String,
+    val isCustomName: Boolean = false
+)
+
+@Entity(tableName = "unit_fcus", foreignKeys = [ForeignKey(entity = UnitConfigurationEntity::class, parentColumns = ["id"], childColumns = ["unitId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = UnitRoomEntity::class, parentColumns = ["id"], childColumns = ["roomId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("unitId"), Index(value = ["roomId"], unique = true)])
+data class UnitFcuEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val unitId: Long,
+    val roomId: Long,
+    val label: String
+)
+
+@Entity(tableName = "workers", indices = [Index(value = ["workerCode"], unique = true)])
+data class WorkerEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val workerCode: String,
+    val fullName: String,
+    val jobTitle: WorkerJobTitle,
+    val createdAt: Long,
+    val archivedAt: Long? = null
+)
+
+@Entity(tableName = "teams")
+data class TeamEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val createdAt: Long, val archivedAt: Long? = null)
+
+@Entity(tableName = "team_memberships", foreignKeys = [ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = TeamEntity::class, parentColumns = ["id"], childColumns = ["teamId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("workerId"), Index("teamId"), Index(value = ["workerId", "endedAt"])])
+data class TeamMembershipEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workerId: Long, val teamId: Long, val startedAt: Long, val endedAt: Long? = null)
+
+@Entity(tableName = "work_groups")
+data class WorkGroupEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val createdAt: Long, val endedAt: Long? = null)
+
+@Entity(tableName = "work_group_members", foreignKeys = [ForeignKey(entity = WorkGroupEntity::class, parentColumns = ["id"], childColumns = ["workGroupId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("workGroupId"), Index("workerId")])
+data class WorkGroupMemberEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workGroupId: Long, val workerId: Long, val startedAt: Long, val endedAt: Long? = null)
+
+@Entity(tableName = "attendance", foreignKeys = [ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT)], indices = [Index(value = ["workerId", "workDate"], unique = true), Index("workDate")])
+data class AttendanceEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workerId: Long, val workDate: String, val status: AttendanceStatus, val recordedAt: Long, val note: String? = null)
+
+@Entity(tableName = "daily_plans", indices = [Index(value = ["planDate", "kind"], unique = true)])
+data class DailyPlanEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val planDate: String, val kind: PlanKind, val createdAt: Long, val finalizedAt: Long? = null)
+
+@Entity(tableName = "planned_assignments", foreignKeys = [ForeignKey(entity = DailyPlanEntity::class, parentColumns = ["id"], childColumns = ["planId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkGroupEntity::class, parentColumns = ["id"], childColumns = ["workGroupId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("planId"), Index("locationId"), Index("workGroupId")])
+data class PlannedAssignmentEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val planId: Long, val locationId: Long, val workGroupId: Long? = null, val workType: WorkType, val stageKey: String, val createdAt: Long)
+
+@Entity(tableName = "planned_assignment_workers", foreignKeys = [ForeignKey(entity = PlannedAssignmentEntity::class, parentColumns = ["id"], childColumns = ["plannedAssignmentId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("plannedAssignmentId"), Index("workerId")])
+data class PlannedAssignmentWorkerEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val plannedAssignmentId: Long, val workerId: Long, val isVacantPosition: Boolean = false)
+
+@Entity(tableName = "worker_assignments", foreignKeys = [ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkGroupEntity::class, parentColumns = ["id"], childColumns = ["workGroupId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("workerId"), Index("locationId"), Index("workGroupId"), Index(value = ["workerId", "endedAt"])])
+data class WorkerAssignmentEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workerId: Long, val workGroupId: Long? = null, val locationId: Long, val workType: WorkType, val stageKey: String, val startedAt: Long, val endedAt: Long? = null)
+
+@Entity(tableName = "work_items", foreignKeys = [ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = UnitFcuEntity::class, parentColumns = ["id"], childColumns = ["fcuId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("locationId"), Index("fcuId")])
+data class WorkItemEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val locationId: Long, val workType: WorkType, val fcuId: Long? = null, val scopeKey: String, val createdAt: Long)
+
+@Entity(tableName = "work_stage_executions", foreignKeys = [ForeignKey(entity = WorkItemEntity::class, parentColumns = ["id"], childColumns = ["workItemId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("workItemId"), Index(value = ["workItemId", "stageKey"])])
+data class WorkStageExecutionEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workItemId: Long, val stageKey: String, val status: ExecutionStatus, val startedAt: Long? = null, val completedAt: Long? = null, val updatedAt: Long)
+
+@Entity(tableName = "location_controls", foreignKeys = [ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT)], indices = [Index(value = ["locationId"], unique = true)])
+data class LocationControlEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val locationId: Long, val isReady: Boolean, val priority: Priority, val executionOrder: Int, val status: ExecutionStatus? = null, val updatedAt: Long)
+
+@Entity(tableName = "consultant_handovers", foreignKeys = [ForeignKey(entity = WorkItemEntity::class, parentColumns = ["id"], childColumns = ["workItemId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("workItemId"), Index("status"), Index("submittedAt")])
+data class ConsultantHandoverEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workItemId: Long, val kind: HandoverKind, val status: HandoverStatus, val submittedAt: Long, val decidedAt: Long? = null, val notes: String? = null)
+
+@Entity(tableName = "action_alerts", indices = [Index("resolvedAt"), Index("createdAt"), Index("relatedType"), Index("relatedId")])
+data class ActionAlertEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val alertType: String, val relatedType: String, val relatedId: Long, val message: String, val createdAt: Long, val resolvedAt: Long? = null)
+
+@Entity(tableName = "activity_events", indices = [Index("occurredAt"), Index("eventType"), Index("relatedType"), Index("relatedId")])
+data class ActivityEventEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val eventType: String, val occurredAt: Long, val relatedType: String? = null, val relatedId: Long? = null, val workerId: Long? = null, val teamId: Long? = null, val locationId: Long? = null, val beforeJson: String? = null, val afterJson: String? = null, val note: String? = null)
+
+@Dao
+abstract class ChwDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertWorker(worker: WorkerEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertTeam(team: TeamEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertMembership(membership: TeamMembershipEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertAssignment(assignment: WorkerAssignmentEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertActivityEvent(event: ActivityEventEntity): Long
+    @Query("SELECT * FROM workers WHERE archivedAt IS NULL ORDER BY fullName COLLATE NOCASE") abstract suspend fun getActiveWorkers(): List<WorkerEntity>
+    @Query("SELECT * FROM worker_assignments WHERE workerId = :workerId AND endedAt IS NULL LIMIT 1") abstract suspend fun getActiveAssignment(workerId: Long): WorkerAssignmentEntity?
+    @Query("SELECT * FROM team_memberships WHERE workerId = :workerId AND endedAt IS NULL LIMIT 1") abstract suspend fun getPrimaryMembership(workerId: Long): TeamMembershipEntity?
+    @Query("UPDATE worker_assignments SET endedAt = :endedAt WHERE id = :assignmentId AND endedAt IS NULL") abstract suspend fun closeAssignment(assignmentId: Long, endedAt: Long): Int
+    @Query("UPDATE team_memberships SET endedAt = :endedAt WHERE id = :membershipId AND endedAt IS NULL") abstract suspend fun closeMembership(membershipId: Long, endedAt: Long): Int
+    @Transaction
+    open suspend fun transferWorker(workerId: Long, newAssignment: WorkerAssignmentEntity, transferredAt: Long): Long {
+        require(newAssignment.workerId == workerId) { "Assignment worker does not match transfer worker" }
+        require(newAssignment.startedAt == transferredAt) { "Transfer timestamp must match new assignment start" }
+        val previous = getActiveAssignment(workerId)
+        if (previous != null) {
+            check(closeAssignment(previous.id, transferredAt) == 1) { "Previous assignment changed during transfer" }
+        }
+        return insertAssignment(newAssignment)
+    }
+    @Transaction
+    open suspend fun moveWorkerToTeam(workerId: Long, newTeamId: Long, movedAt: Long): Long {
+        val current = getPrimaryMembership(workerId)
+        if (current != null) check(closeMembership(current.id, movedAt) == 1) { "Previous team membership changed" }
+        return insertMembership(TeamMembershipEntity(workerId = workerId, teamId = newTeamId, startedAt = movedAt))
+    }
+}
+
+@Database(
+    entities = [ProjectEntity::class, SiteAreaEntity::class, LocationEntity::class, UnitConfigurationEntity::class, UnitRoomEntity::class, UnitFcuEntity::class, WorkerEntity::class, TeamEntity::class, TeamMembershipEntity::class, WorkGroupEntity::class, WorkGroupMemberEntity::class, AttendanceEntity::class, DailyPlanEntity::class, PlannedAssignmentEntity::class, PlannedAssignmentWorkerEntity::class, WorkerAssignmentEntity::class, WorkItemEntity::class, WorkStageExecutionEntity::class, LocationControlEntity::class, ConsultantHandoverEntity::class, ActionAlertEntity::class, ActivityEventEntity::class],
+    version = 1,
+    exportSchema = true
+)
+@TypeConverters(ChwConverters::class)
+abstract class ChwAppDatabase : RoomDatabase() {
+    abstract fun chwDao(): ChwDao
+}

@@ -110,6 +110,7 @@ private fun DashboardContent(dao: ChwDao) {
             loading = true
             error = null
             try {
+                dao.syncActionAlerts(System.currentTimeMillis())
                 counts = dao.getDashboardCounts(today)
                 alerts = dao.getOpenActionAlerts(8)
                 events = dao.getRecentActivityEvents(8)

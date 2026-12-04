@@ -166,8 +166,118 @@ data class ActionAlertEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, 
 @Entity(tableName = "activity_events", indices = [Index("occurredAt"), Index("eventType"), Index("relatedType"), Index("relatedId")])
 data class ActivityEventEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val eventType: String, val occurredAt: Long, val relatedType: String? = null, val relatedId: Long? = null, val workerId: Long? = null, val teamId: Long? = null, val locationId: Long? = null, val beforeJson: String? = null, val afterJson: String? = null, val note: String? = null)
 
+/** Validated room data passed from the domain layer into the database transaction. */
+data class UnitRoomInput(
+    val roomKey: String,
+    val displayName: String,
+    val isCustomName: Boolean
+)
+
 @Dao
 abstract class ChwDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertUnitConfiguration(configuration: UnitConfigurationEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertUnitRoom(room: UnitRoomEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertUnitFcu(fcu: UnitFcuEntity): Long
+
+    @Query("SELECT * FROM locations WHERE id = :locationId")
+    abstract suspend fun getLocation(locationId: Long): LocationEntity?
+
+    @Query("SELECT * FROM unit_configurations WHERE locationId = :locationId LIMIT 1")
+    abstract suspend fun getUnitConfiguration(locationId: Long): UnitConfigurationEntity?
+
+    @Query("SELECT * FROM unit_rooms WHERE unitId = :unitId ORDER BY id")
+    abstract suspend fun getUnitRooms(unitId: Long): List<UnitRoomEntity>
+
+    @Query("SELECT * FROM unit_fcus WHERE unitId = :unitId ORDER BY id")
+    abstract suspend fun getUnitFcus(unitId: Long): List<UnitFcuEntity>
+
+    @Transaction
+    open suspend fun createUnitConfiguration(
+        locationId: Long,
+        unitType: UnitType,
+        rooms: List<UnitRoomInput>,
+        createdAt: Long
+    ): Long {
+        val location = checkNotNull(getLocation(locationId)) { "Target location does not exist" }
+        val expectedLocationType = when (unitType) {
+            UnitType.APARTMENT -> LocationType.APARTMENT
+            UnitType.TOWNHOUSE -> LocationType.TOWNHOUSE
+        }
+        require(location.type == expectedLocationType) { "Unit type does not match target location" }
+        require(getUnitConfiguration(locationId) == null) { "This location already has a unit configuration" }
+        require(rooms.map(UnitRoomInput::roomKey).distinct().size == rooms.size) { "Room keys must be unique" }
+        require(rooms.all { it.roomKey.isNotBlank() && it.displayName.isNotBlank() }) { "Room names cannot be blank" }
+
+        val unitId = insertUnitConfiguration(
+            UnitConfigurationEntity(locationId = locationId, unitType = unitType, createdAt = createdAt)
+        )
+        rooms.forEach { input ->
+            val roomId = insertUnitRoom(
+                UnitRoomEntity(
+                    unitId = unitId,
+                    roomKey = input.roomKey,
+                    displayName = input.displayName,
+                    isCustomName = input.isCustomName
+                )
+            )
+            insertUnitFcu(
+                UnitFcuEntity(
+                    unitId = unitId,
+                    roomId = roomId,
+                    label = "${input.displayName} FCU"
+                )
+            )
+        }
+        return unitId
+    }
+
+    /** Copies configuration only. Execution history, assignments and handovers are intentionally excluded. */
+    @Transaction
+    open suspend fun copyUnitConfiguration(
+        sourceLocationId: Long,
+        targetLocationId: Long,
+        copiedAt: Long
+    ): Long {
+        require(sourceLocationId != targetLocationId) { "Source and target locations must differ" }
+        val sourceLocation = checkNotNull(getLocation(sourceLocationId)) { "Source location does not exist" }
+        val targetLocation = checkNotNull(getLocation(targetLocationId)) { "Target location does not exist" }
+        require(sourceLocation.type == targetLocation.type) { "Source and target unit types must match" }
+
+        val source = checkNotNull(getUnitConfiguration(sourceLocationId)) { "Source unit has no configuration" }
+        require(getUnitConfiguration(targetLocationId) == null) { "Target location already has a unit configuration" }
+
+        val newUnitId = insertUnitConfiguration(
+            UnitConfigurationEntity(
+                locationId = targetLocationId,
+                unitType = source.unitType,
+                copiedFromUnitId = source.id,
+                createdAt = copiedAt
+            )
+        )
+        val sourceRooms = getUnitRooms(source.id)
+        val sourceFcus = getUnitFcus(source.id).associateBy(UnitFcuEntity::roomId)
+        sourceRooms.forEach { sourceRoom ->
+            val newRoomId = insertUnitRoom(
+                UnitRoomEntity(
+                    unitId = newUnitId,
+                    roomKey = sourceRoom.roomKey,
+                    displayName = sourceRoom.displayName,
+                    isCustomName = sourceRoom.isCustomName
+                )
+            )
+            sourceFcus[sourceRoom.id]?.let { sourceFcu ->
+                insertUnitFcu(
+                    UnitFcuEntity(
+                        unitId = newUnitId,
+                        roomId = newRoomId,
+                        label = sourceFcu.label
+                    )
+                )
+            }
+        }
+        return newUnitId
+    }
+
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertWorker(worker: WorkerEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertTeam(team: TeamEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) protected abstract suspend fun insertMembershipInternal(membership: TeamMembershipEntity): Long

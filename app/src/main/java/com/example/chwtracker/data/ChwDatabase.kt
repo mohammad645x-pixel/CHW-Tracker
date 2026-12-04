@@ -734,8 +734,11 @@ abstract class ChwDao {
     @Query("SELECT * FROM work_items WHERE locationId = :locationId AND workType = :workType AND scopeKey = :scopeKey LIMIT 1")
     abstract suspend fun findWorkItem(locationId: Long, workType: WorkType, scopeKey: String): WorkItemEntity?
 
-    @Query("SELECT * FROM work_items WHERE locationId = :locationId ORDER BY workType, scopeKey")
+    @Query("SELECT wi.* FROM work_items wi LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId WHERE wi.locationId = :locationId OR se.zoneLocationId = :locationId ORDER BY wi.workType, wi.scopeKey")
     abstract suspend fun getWorkItemsForLocation(locationId: Long): List<WorkItemEntity>
+
+    @Query("SELECT * FROM work_items WHERE serviceEquipmentId = :equipmentId LIMIT 1")
+    abstract suspend fun getWorkItemForServiceEquipment(equipmentId: Long): WorkItemEntity?
 
     @Query("SELECT * FROM work_stage_executions WHERE workItemId = :workItemId ORDER BY id")
     abstract suspend fun getWorkStages(workItemId: Long): List<WorkStageExecutionEntity>
@@ -761,7 +764,11 @@ abstract class ChwDao {
             check(equipment.equipmentType == ServiceEquipmentType.FCU) { "Only service FCUs can have an FCU work workflow" }
             check(equipment.zoneLocationId == locationId) { "Service FCU must be tracked at its registered Part/Zone" }
         }
-        val existing = findWorkItem(locationId, workType, scopeKey)
+        val existing = if (serviceEquipmentId != null) {
+            getWorkItemForServiceEquipment(serviceEquipmentId)
+        } else {
+            findWorkItem(locationId, workType, scopeKey)
+        }
         if (existing != null) {
             check(existing.fcuId == fcuId && existing.serviceEquipmentId == serviceEquipmentId) {
                 "The existing work scope is linked to a different FCU; refusing to reuse it"
@@ -792,7 +799,8 @@ abstract class ChwDao {
         if (workItem.workType == WorkType.FCU && isStartingOrCompleting) {
             when (stageKey) {
                 "Valve Package Installation" -> {
-                    val pipeItem = checkNotNull(getPipeWorkItem(workItem.locationId)) {
+                    val currentWorkLocationId = workItem.serviceEquipmentId?.let { getServiceEquipmentById(it)?.zoneLocationId } ?: workItem.locationId
+                    val pipeItem = checkNotNull(getPipeWorkItem(currentWorkLocationId)) {
                         "Pipe work must be initialized before valve package installation"
                     }
                     val pipeInstallation = findWorkStage(pipeItem.id, "Pipe Installation")

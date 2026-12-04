@@ -1168,6 +1168,7 @@ abstract class ChwDao {
         check(plan.kind == PlanKind.ACTUAL && plan.finalizedAt != null) {
             "Finalize the actual execution plan before starting planned tasks"
         }
+        check(startedAt >= checkNotNull(plan.finalizedAt)) { "Task start time cannot precede plan finalization" }
         check(assignment.workGroupId == null) { "This planned task has already been started" }
         val positions = getPlannedWorkers(assignment.id)
         val workerIds = positions.filterNot { it.isVacantPosition }.map { it.workerId }

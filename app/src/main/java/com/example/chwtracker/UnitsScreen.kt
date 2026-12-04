@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -50,6 +52,9 @@ fun UnitsScreen() {
     var floors by remember { mutableStateOf(emptyList<LocationEntity>()) }
     var selectedFloor by remember { mutableStateOf<LocationEntity?>(null) }
     var units by remember { mutableStateOf(emptyList<LocationEntity>()) }
+    var configuredUnits by remember { mutableStateOf(emptyList<LocationEntity>()) }
+    var copySourceUnit by remember { mutableStateOf<LocationEntity?>(null) }
+    var copyMenuExpanded by remember { mutableStateOf(false) }
     var selectedUnit by remember { mutableStateOf<LocationEntity?>(null) }
     var unitRooms by remember { mutableStateOf(emptyList<String>()) }
     var unitConfigured by remember { mutableStateOf(false) }
@@ -169,7 +174,9 @@ fun UnitsScreen() {
                                     try {
                                         selectedFloor = floor
                                         units = siteRepository.getChildren(floor.id)
+                                        configuredUnits = units.filter { dao.getUnitConfiguration(it.id) != null }
                                         selectedUnit = null
+                                        copySourceUnit = null
                                     } catch (error: Throwable) { showError(error) }
                                 }
                             }
@@ -217,6 +224,7 @@ fun UnitsScreen() {
                                 scope.launch {
                                     try {
                                         selectedUnit = unit
+                                        copySourceUnit = null
                                         val config = dao.getUnitConfiguration(unit.id)
                                         unitConfigured = config != null
                                         unitRooms = if (config == null) emptyList() else
@@ -238,6 +246,44 @@ fun UnitsScreen() {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("FCU setup · ${selectedUnit!!.displayName}", style = MaterialTheme.typography.titleMedium)
+                    if (!unitConfigured && configuredUnits.any { it.id != selectedUnit!!.id }) {
+                        Text("Copy an existing room and FCU setup")
+                        Button(modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = { copyMenuExpanded = true }) {
+                            Text(copySourceUnit?.let { "Copy from ${it.displayName}" } ?: "Choose source unit")
+                        }
+                        DropdownMenu(expanded = copyMenuExpanded, onDismissRequest = { copyMenuExpanded = false }) {
+                            configuredUnits.filter { it.id != selectedUnit!!.id }.forEach { source ->
+                                DropdownMenuItem(text = { Text(source.displayName) }, onClick = {
+                                    copySourceUnit = source
+                                    copyMenuExpanded = false
+                                })
+                            }
+                        }
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !busy && copySourceUnit != null,
+                            onClick = {
+                                val source = copySourceUnit ?: return@Button
+                                scope.launch {
+                                    busy = true
+                                    try {
+                                        unitRepository.copyUnit(source.id, selectedUnit!!.id, System.currentTimeMillis())
+                                        val config = dao.getUnitConfiguration(selectedUnit!!.id)
+                                            ?: error("Copied configuration could not be loaded")
+                                        unitRooms = dao.getUnitRooms(config.id).map { it.displayName }
+                                        unitConfigured = true
+                                        configuredUnits = configuredUnits + selectedUnit!!
+                                        copySourceUnit = null
+                                        message = "Room and FCU setup copied. Work history and assignments were not copied."
+                                    } catch (error: Throwable) {
+                                        showError(error)
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            }
+                        ) { Text("Copy configuration") }
+                    }
                     if (unitConfigured) {
                         Text("Configuration saved")
                         unitRooms.forEach { room -> Text("• $room FCU") }

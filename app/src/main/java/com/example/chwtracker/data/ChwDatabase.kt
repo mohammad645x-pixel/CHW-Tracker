@@ -273,9 +273,9 @@ abstract class ChwDao {
     @Update abstract suspend fun updateUnitRoomInternal(room: UnitRoomEntity)
     @Update abstract suspend fun updateUnitFcuInternal(fcu: UnitFcuEntity)
     @Update abstract suspend fun updateServiceEquipmentInternal(equipment: ServiceEquipmentEntity)
-    @Query("SELECT EXISTS(SELECT 1 FROM work_items wi INNER JOIN work_stage_executions ws ON ws.workItemId = wi.id WHERE wi.serviceEquipmentId = :equipmentId)")
+    @Query("SELECT EXISTS(SELECT 1 FROM work_items wi INNER JOIN work_stage_executions ws ON ws.workItemId = wi.id WHERE wi.serviceEquipmentId = :equipmentId AND ws.status <> 'NOT_READY') OR EXISTS(SELECT 1 FROM work_items wi INNER JOIN consultant_handovers ch ON ch.workItemId = wi.id WHERE wi.serviceEquipmentId = :equipmentId)")
     abstract suspend fun hasServiceEquipmentExecutionHistory(equipmentId: Long): Boolean
-    @Query("SELECT EXISTS(SELECT 1 FROM work_items wi INNER JOIN work_stage_executions ws ON ws.workItemId = wi.id WHERE wi.locationId = :locationId AND wi.workType = 'FCU')")
+    @Query("SELECT EXISTS(SELECT 1 FROM work_items wi INNER JOIN work_stage_executions ws ON ws.workItemId = wi.id WHERE wi.locationId = :locationId AND wi.workType = 'FCU' AND ws.status <> 'NOT_READY') OR EXISTS(SELECT 1 FROM work_items wi INNER JOIN consultant_handovers ch ON ch.workItemId = wi.id WHERE wi.locationId = :locationId AND wi.workType = 'FCU')")
     abstract suspend fun hasResidentialFcuExecutionHistory(locationId: Long): Boolean
 
 

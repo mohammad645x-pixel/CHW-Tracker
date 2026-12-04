@@ -214,9 +214,6 @@ abstract class ChwDao {
     @Query("SELECT sa.projectId FROM locations l INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE l.id = :locationId LIMIT 1")
     abstract suspend fun getProjectIdForLocation(locationId: Long): Long?
 
-    @Query("SELECT * FROM locations WHERE id = :locationId LIMIT 1")
-    abstract suspend fun getLocation(locationId: Long): LocationEntity?
-
     @Transaction
     open suspend fun registerServiceEquipment(projectId: Long, zoneLocationId: Long, equipmentName: String, equipmentType: ServiceEquipmentType, description: String, createdAt: Long): Long {
         require(projectId > 0 && zoneLocationId > 0) { "A valid project and service zone are required" }

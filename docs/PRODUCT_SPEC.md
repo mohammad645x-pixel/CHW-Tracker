@@ -76,9 +76,10 @@ Stages identified:
 ### FCU Work
 - FCU Installation can be carried out independently and in parallel with pipe work.
 - Valve Package Installation requires the pipe to have been inspected and handed over to the consultant.
-- A second pressure test covers the pipe together with its associated Valve Package after package installation.
+- A second pressure test is performed independently for each FCU, covering that FCU's associated pipe and installed Valve Package after package installation.
 - Pipe painting and insulation are tracked in the FCU-related workflow as agreed.
 - Each FCU is tracked independently within its apartment/Townhouse/Zone work control page, not in a long global FCU list.
+- The same Pipe/FCU workflow and handover rules apply to Residential units and Service Area Zones.
 - Each FCU has separate consultant handovers for:
   - FCU installation
   - Valve Package
@@ -86,13 +87,13 @@ Stages identified:
 - Do not assume all FCU work must wait for all pipe work; preserve parallel execution where allowed.
 
 ### Unresolved work-rule items — do not guess
-- Exact scope/unit of the second pressure test after Valve Package installation (per FCU, per associated pipe set, or whole apartment/Zone).
 - Exact detailed stage dependencies for painting/insulation and consultant approval where not explicitly stated above.
-- Whether the same pipe/FCU workflow applies identically to Service Area Zones and residential units; confirm before enforcing a global workflow.
+- The way FCUs are identified/configured inside Service Area Zones must be defined by the operator; do not invent FCU counts or labels.
 
 ## 6. Location status, readiness, and priority
 - Keep site readiness, priority, and execution status as separate fields.
-- Execution statuses agreed: Not Ready, Ready, In Progress, On Hold, Completed. The exact scope of these statuses (whole location vs work stream vs individual stage) remains to be confirmed before implementation.
+- Execution statuses agreed: Not Ready, Ready, In Progress, On Hold, Completed.
+- Status is tracked independently at the overall location level and for each work stream (Pipe and each individual FCU/stage); changing one work stream's status must not automatically change or stop another. The overall location status is a separate operator-controlled summary/status.
 - Priority: High, Medium, Low.
 - Operator sets a numeric execution order and can change it.
 - Operator alone controls readiness and work status.

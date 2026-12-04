@@ -224,7 +224,7 @@ fun ProjectImportPreviewPanel() {
                                                 try {
                                                     val result = withContext(Dispatchers.IO) {
                                                         val dao = ChwDatabaseProvider.get(context).chwDao()
-                                                        ProjectImportRepository(dao).updateExistingProject(draft, System.currentTimeMillis(), confirmMoves)
+                                                        ProjectImportRepository(dao).updateExistingProject(draft, System.currentTimeMillis(), diff.equipmentMoves)
                                                     }
                                                     successMessage = "Project " + result.projectName + " (" + result.projectCode + ") updated successfully."
                                                     updatePreview = null

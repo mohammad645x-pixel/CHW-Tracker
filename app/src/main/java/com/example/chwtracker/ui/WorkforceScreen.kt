@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -32,13 +33,17 @@ import com.example.chwtracker.data.ChwDatabaseProvider
 import com.example.chwtracker.data.TeamEntity
 import com.example.chwtracker.data.WorkerEntity
 import com.example.chwtracker.data.WorkerJobTitle
+import com.example.chwtracker.data.WorkType
+import com.example.chwtracker.data.LocationEntity
+import com.example.chwtracker.data.WorkTrackingRepository
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 private data class WorkforceRow(
     val worker: WorkerEntity,
     val teamName: String,
-    val attendance: AttendanceStatus?
+    val attendance: AttendanceStatus?,
+    val isAssigned: Boolean
 )
 
 @Composable
@@ -67,7 +72,7 @@ fun WorkforceScreen() {
             val attendance = dao.getAttendanceForDate(today).associateBy { it.workerId }
             workers = dao.getActiveWorkers().map { worker ->
                 val membership = dao.getPrimaryMembership(worker.id)
-                WorkforceRow(worker, teams.firstOrNull { it.id == membership?.teamId }?.name ?: "No primary team", attendance[worker.id]?.status)
+                WorkforceRow(worker, teams.firstOrNull { it.id == membership?.teamId }?.name ?: "No primary team", attendance[worker.id]?.status, dao.getActiveAssignment(worker.id) != null)
             }
             error = null
         } catch (e: Exception) {
@@ -140,6 +145,7 @@ fun WorkforceScreen() {
             }
         }
 
+        WorkGroupAssignmentPanel(dao = dao, workers = workers, today = today, onSaved = { reload++ })
         Text("Workers (${workers.size})", style = MaterialTheme.typography.titleLarge)
         if (workers.isEmpty()) Text("No workers added yet. Add your real site roster to get started.")
         workers.forEach { row ->
@@ -148,6 +154,7 @@ fun WorkforceScreen() {
                     Text(row.worker.fullName, style = MaterialTheme.typography.titleMedium)
                     Text("${row.worker.workerCode} • ${row.worker.jobTitle.name.replace('_', ' ')} • ${row.teamName}", style = MaterialTheme.typography.bodySmall)
                     Text("Attendance: ${row.attendance?.name?.replace('_', ' ') ?: "Not recorded"}", style = MaterialTheme.typography.labelMedium)
+                    if (row.isAssigned) Text("Currently assigned", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = !busy && row.attendance != AttendanceStatus.PRESENT, onClick = {
                             scope.launch {
@@ -174,5 +181,111 @@ fun WorkforceScreen() {
                 text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } })
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+
+@Composable
+private fun WorkGroupAssignmentPanel(
+    dao: com.example.chwtracker.data.ChwDao,
+    workers: List<WorkforceRow>,
+    today: String,
+    onSaved: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var locations by remember { mutableStateOf<List<LocationEntity>>(emptyList()) }
+    var selectedLocationId by remember { mutableStateOf<Long?>(null) }
+    var selectedWorkerIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var groupName by remember { mutableStateOf("") }
+    var workType by remember { mutableStateOf(WorkType.PIPE) }
+    var stageKey by remember { mutableStateOf(WorkTrackingRepository.PIPE_STAGES.first()) }
+    var locationMenu by remember { mutableStateOf(false) }
+    var typeMenu by remember { mutableStateOf(false) }
+    var stageMenu by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        try {
+            locations = dao.getAssignableLocations()
+            if (selectedLocationId == null) selectedLocationId = locations.firstOrNull()?.id
+        } catch (e: Exception) { error = e.message ?: "Unable to load work locations" }
+    }
+
+    val stages = if (workType == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES else WorkTrackingRepository.FCU_STAGES
+    val availableWorkers = workers.filter { it.attendance == AttendanceStatus.PRESENT && !it.isAssigned }
+
+    Card {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Create temporary work group", style = MaterialTheme.typography.titleMedium)
+            Text("Only workers marked Present and not currently assigned can be selected.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(value = groupName, onValueChange = { groupName = it }, label = { Text("Group name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedButton(onClick = { locationMenu = true }, enabled = locations.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                val selected = locations.firstOrNull { it.id == selectedLocationId }
+                Text(selected?.let { "\${it.displayName} (\${it.code})" } ?: "Select work location")
+            }
+            DropdownMenu(expanded = locationMenu, onDismissRequest = { locationMenu = false }) {
+                locations.forEach { location ->
+                    DropdownMenuItem(text = { Text("\${location.displayName} (\${location.code})") }, onClick = { selectedLocationId = location.id; locationMenu = false })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.weight(1f)) { Text(workType.name) }
+                DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                    WorkType.entries.forEach { type ->
+                        DropdownMenuItem(text = { Text(type.name) }, onClick = {
+                            workType = type
+                            stageKey = if (type == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES.first() else WorkTrackingRepository.FCU_STAGES.first()
+                            typeMenu = false
+                        })
+                    }
+                }
+                OutlinedButton(onClick = { stageMenu = true }, modifier = Modifier.weight(1f)) { Text(stageKey) }
+                DropdownMenu(expanded = stageMenu, onDismissRequest = { stageMenu = false }) {
+                    stages.forEach { stage ->
+                        DropdownMenuItem(text = { Text(stage) }, onClick = { stageKey = stage; stageMenu = false })
+                    }
+                }
+            }
+            Text("Available workers (\${availableWorkers.size})", style = MaterialTheme.typography.labelLarge)
+            if (availableWorkers.isEmpty()) Text("Mark workers Present before assigning them.", style = MaterialTheme.typography.bodySmall)
+            availableWorkers.forEach { row ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Checkbox(checked = row.worker.id in selectedWorkerIds, onCheckedChange = { checked ->
+                        selectedWorkerIds = if (checked) selectedWorkerIds + row.worker.id else selectedWorkerIds - row.worker.id
+                    })
+                    Column {
+                        Text(row.worker.fullName)
+                        Text(row.worker.workerCode, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            Button(enabled = !busy && groupName.isNotBlank() && selectedLocationId != null && selectedWorkerIds.isNotEmpty(), onClick = {
+                scope.launch {
+                    busy = true
+                    try {
+                        dao.createAndAssignWorkGroup(
+                            name = groupName,
+                            workerIds = selectedWorkerIds.toList(),
+                            locationId = checkNotNull(selectedLocationId),
+                            workType = workType,
+                            stageKey = stageKey,
+                            workDate = today,
+                            startedAt = System.currentTimeMillis()
+                        )
+                        groupName = ""
+                        selectedWorkerIds = emptySet()
+                        error = null
+                        onSaved()
+                    } catch (e: Exception) { error = e.message ?: "Could not create work group" }
+                    finally { busy = false }
+                }
+            }) { Text("Create Group & Assign") }
+            if (locations.isEmpty()) Text("Import a project first to create assignable locations.", style = MaterialTheme.typography.bodySmall)
+            error?.let { message ->
+                AlertDialog(onDismissRequest = { error = null }, title = { Text("Assignment error") },
+                    text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } })
+            }
+        }
     }
 }

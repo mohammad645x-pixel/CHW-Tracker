@@ -59,6 +59,44 @@ class WorkTrackingRepository(private val dao: ChwDao) {
         return UnitWorkTracking(pipeStages, fcuStages, fcus.associate { it.id to it.label })
     }
 
+    /**
+     * Initializes the same Pipe + FCU workflow for a service Part/Zone.
+     * FAHU and AHU remain inventory-only until a separate workflow is approved.
+     */
+    suspend fun loadServiceZone(zoneLocationId: Long, now: Long): UnitWorkTracking {
+        require(zoneLocationId > 0) { "A valid service zone is required" }
+        val zone = checkNotNull(dao.getLocation(zoneLocationId)) { "Service zone does not exist" }
+        require(zone.type == LocationType.ZONE) { "Service equipment work must be tracked at a Part/Zone" }
+        val equipment = dao.getServiceEquipmentForZone(zoneLocationId)
+        val pipeWorkId = dao.ensureWorkItem(
+            locationId = zoneLocationId,
+            workType = WorkType.PIPE,
+            fcuId = null,
+            scopeKey = "PIPE_MAIN",
+            stageKeys = PIPE_STAGES,
+            createdAt = now
+        )
+        val pipeStages = dao.getWorkStages(pipeWorkId)
+        val serviceFcus = equipment.filter { it.equipmentType == ServiceEquipmentType.FCU }
+        val fcuStages = serviceFcus.associate { fcu ->
+            val workId = dao.ensureWorkItem(
+                locationId = zoneLocationId,
+                workType = WorkType.FCU,
+                fcuId = null,
+                scopeKey = "SERVICE_FCU_${fcu.id}",
+                stageKeys = FCU_STAGES,
+                createdAt = now,
+                serviceEquipmentId = fcu.id
+            )
+            fcu.id to dao.getWorkStages(workId)
+        }
+        return UnitWorkTracking(
+            pipeStages = pipeStages,
+            fcuStages = fcuStages,
+            fcuLabels = serviceFcus.associate { it.id to it.equipmentName }
+        )
+    }
+
     suspend fun updateStage(stage: WorkStageExecutionEntity, status: ExecutionStatus, changedAt: Long) {
         require(changedAt >= 0) { "Change time cannot be negative" }
         dao.setWorkStageStatus(stage.workItemId, stage.stageKey, status, changedAt)

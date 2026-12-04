@@ -59,6 +59,7 @@ fun WorkforceScreen() {
     var transferWorker by remember { mutableStateOf<WorkerEntity?>(null) }
     var targetGroupId by remember { mutableStateOf<Long?>(null) }
     var transferGroupMenu by remember { mutableStateOf(false) }
+    var groupToClose by remember { mutableStateOf<WorkGroupEntity?>(null) }
     var selectedTeamId by remember { mutableStateOf<Long?>(null) }
     var teamName by remember { mutableStateOf("") }
     var workerCode by remember { mutableStateOf("") }
@@ -154,6 +155,17 @@ fun WorkforceScreen() {
         }
 
         WorkGroupAssignmentPanel(dao = dao, workers = workers, today = today, onSaved = { reload++ })
+        if (activeGroups.isNotEmpty()) {
+            Text("Active temporary groups", style = MaterialTheme.typography.titleMedium)
+            activeGroups.forEach { group ->
+                Card {
+                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(group.name, modifier = Modifier.weight(1f))
+                        OutlinedButton(enabled = !busy, onClick = { groupToClose = group }) { Text("End group") }
+                    }
+                }
+            }
+        }
         Text("Workers (${workers.size})", style = MaterialTheme.typography.titleLarge)
         if (workers.isEmpty()) Text("No workers added yet. Add your real site roster to get started.")
         workers.forEach { row ->
@@ -192,6 +204,24 @@ fun WorkforceScreen() {
                     }
                 }
             }
+        }
+        groupToClose?.let { group ->
+            AlertDialog(
+                onDismissRequest = { if (!busy) groupToClose = null },
+                title = { Text("End temporary group?") },
+                text = { Text("${group.name} will end now. Active assignments will close, but no work stage will be marked Completed.") },
+                confirmButton = {
+                    Button(enabled = !busy, onClick = {
+                        scope.launch {
+                            busy = true
+                            try { dao.closeTemporaryWorkGroup(group.id, System.currentTimeMillis()); groupToClose = null; reload++ }
+                            catch (e: Exception) { error = e.message ?: "Could not end group" }
+                            finally { busy = false }
+                        }
+                    }) { Text("End group") }
+                },
+                dismissButton = { TextButton(enabled = !busy, onClick = { groupToClose = null }) { Text("Cancel") } }
+            )
         }
         transferWorker?.let { worker ->
             val currentGroupId = workers.firstOrNull { it.worker.id == worker.id }?.assignment?.workGroupId

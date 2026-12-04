@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +42,7 @@ import com.example.chwtracker.data.UnitType
 import kotlinx.coroutines.launch
 
 @Composable
-fun UnitsScreen() {
+fun UnitsScreen(initialLocationId: Long? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = remember { ChwDatabaseProvider.get(context).chwDao() }
@@ -74,6 +75,46 @@ fun UnitsScreen() {
 
     fun showError(error: Throwable) {
         message = error.message ?: "Operation failed. Please try again."
+    }
+
+    LaunchedEffect(initialLocationId) {
+        val targetId = initialLocationId ?: return@LaunchedEffect
+        busy = true
+        try {
+            val target = siteRepository.getLocation(targetId) ?: error("Alert location no longer exists")
+            require(target.type == LocationType.APARTMENT || target.type == LocationType.TOWNHOUSE) {
+                "This alert belongs to a service location, not a residential unit"
+            }
+            val floor = target.parentLocationId?.let { siteRepository.getLocation(it) }
+                ?: error("The target unit's floor could not be found")
+            val tower = floor.parentLocationId?.let { siteRepository.getLocation(it) }
+                ?: error("The target unit's tower could not be found")
+            val name = dao.getProjectNameForLocation(target.id)
+                ?: error("The target project could not be found")
+            val project = siteRepository.getProjectByName(name) ?: error("The target project is unavailable")
+            val residential = siteRepository.getAreas(project.id).firstOrNull { it.type == AreaType.RESIDENTIAL }
+                ?: error("Residential Area was not found")
+            projectName = name
+            projectId = project.id
+            residentialAreaId = residential.id
+            towers = siteRepository.getAreaRoots(residential.id)
+            selectedTower = tower
+            floors = siteRepository.getChildren(tower.id)
+            selectedFloor = floor
+            units = siteRepository.getChildren(floor.id)
+            configuredUnits = units.filter { dao.getUnitConfiguration(it.id) != null }
+            selectedUnit = target
+            copySourceUnit = null
+            val config = dao.getUnitConfiguration(target.id)
+            unitConfigured = config != null
+            unitRooms = if (config == null) emptyList() else dao.getUnitRooms(config.id).map { it.displayName }
+            workTracking = if (config == null) null else workRepository.load(target.id, System.currentTimeMillis())
+            message = "Opened alert target in residential tracker."
+        } catch (error: Throwable) {
+            showError(error)
+        } finally {
+            busy = false
+        }
     }
 
     fun loadProject(id: Long) {

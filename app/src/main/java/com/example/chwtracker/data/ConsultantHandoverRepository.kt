@@ -14,14 +14,14 @@ class ConsultantHandoverRepository(private val dao: ChwDao) {
             "Pipe work has not been initialized for this unit"
         }
         val fcuItems = dao.getWorkItemsForLocation(locationId)
-            .filter { it.workType == WorkType.FCU && it.fcuId != null }
-        val ids = fcuItems.associate { it.fcuId!! to it.id }
+            .filter { it.workType == WorkType.FCU && (it.fcuId != null || it.serviceEquipmentId != null) }
+        val ids = fcuItems.associate { (it.fcuId ?: it.serviceEquipmentId!!) to it.id }
         return UnitHandoverTracking(
             pipeWorkItemId = pipe.id,
             pipeHistory = dao.getHandoversForWorkItem(pipe.id),
             fcuWorkItemIds = ids,
             fcuHistory = fcuItems.associate { item ->
-                item.fcuId!! to dao.getHandoversForWorkItem(item.id)
+                (item.fcuId ?: item.serviceEquipmentId!!) to dao.getHandoversForWorkItem(item.id)
             }
         )
     }

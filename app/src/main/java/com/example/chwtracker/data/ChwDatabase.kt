@@ -21,6 +21,7 @@ import com.example.chwtracker.data.importing.ImportedEquipmentType
 import com.example.chwtracker.data.importing.ImportedUnitType
 import com.example.chwtracker.data.importing.ProjectImportDraft
 import com.example.chwtracker.data.importing.ProjectImportValidator
+import com.example.chwtracker.data.importing.ProjectImportUpdatePreview
 
 /** Persisted domain values. Keep these stable; changing a stored name requires a migration. */
 enum class AreaType { SERVICE, RESIDENTIAL }
@@ -267,6 +268,7 @@ abstract class ChwDao {
     @Query("SELECT * FROM projects WHERE id = :projectId AND archivedAt IS NULL LIMIT 1")
     abstract suspend fun getProjectById(projectId: Long): ProjectEntity?
     @Update abstract suspend fun updateProjectInternal(project: ProjectEntity)
+    @Update abstract suspend fun updateProjectImportIdentityInternal(identity: ProjectImportIdentityEntity)
     @Update abstract suspend fun updateLocationInternal(location: LocationEntity)
     @Update abstract suspend fun updateUnitRoomInternal(room: UnitRoomEntity)
     @Update abstract suspend fun updateUnitFcuInternal(fcu: UnitFcuEntity)
@@ -380,6 +382,85 @@ abstract class ChwDao {
         return projectId
     }
 
+
+
+    @Transaction
+    open suspend fun previewExistingProjectUpdate(draft: ProjectImportDraft): ProjectImportUpdatePreview {
+        require(ProjectImportValidator().validate(draft).isValid) { "Workbook validation failed." }
+        fun norm(value: String) = value.trim().lowercase(java.util.Locale.ROOT)
+        val code = draft.projectCode.trim()
+        val identity = checkNotNull(getProjectImportIdentityByCode(norm(code))) { "No imported project matches ProjectCode " + code }
+        val project = checkNotNull(getProjectById(identity.projectId)) { "Project is archived or unavailable" }
+        val areas = getSiteAreas(project.id)
+        val serviceArea = checkNotNull(areas.firstOrNull { it.type == AreaType.SERVICE }) { "Service Area is missing" }
+        val residentialArea = checkNotNull(areas.firstOrNull { it.type == AreaType.RESIDENTIAL }) { "Residential Area is missing" }
+        val levelIds = getAreaRoots(serviceArea.id).associate { norm(it.code) to it.id }.toMutableMap()
+        var newLevels = 0
+        draft.serviceLevels.forEach { row ->
+            if (levelIds[norm(row.code)] == null) newLevels++
+        }
+        val zoneIds = mutableMapOf<Pair<String, String>, Long>()
+        draft.serviceLevels.forEach { row ->
+            val parent = levelIds[norm(row.code)] ?: return@forEach
+            getLocationChildren(parent).forEach { zone -> zoneIds[norm(row.code) to norm(zone.code)] = zone.id }
+        }
+        var newZones = 0
+        draft.serviceZones.forEach { row ->
+            if (zoneIds[norm(row.serviceLevelCode) to norm(row.zoneCode)] == null) newZones++
+        }
+        val towerIds = getAreaRoots(residentialArea.id).associate { norm(it.code) to it.id }.toMutableMap()
+        var newTowers = 0
+        draft.towers.forEach { row -> if (towerIds[norm(row.code)] == null) newTowers++ }
+        val floorIds = mutableMapOf<Pair<String, Int>, Long>()
+        towerIds.forEach { (codeKey, towerId) ->
+            getLocationChildren(towerId).forEach { floor ->
+                val number = floor.code.removePrefix("F").toIntOrNull()
+                if (number != null) floorIds[codeKey to number] = floor.id
+            }
+        }
+        var newFloors = 0
+        draft.floors.forEach { row -> if (floorIds[norm(row.towerCode) to row.floorNumber] == null) newFloors++ }
+        var newUnits = 0
+        var newUnitFcus = 0
+        val fcuRows = draft.unitFcus.groupBy { Triple(norm(it.towerCode), it.floorNumber, norm(it.unitCode)) }
+        draft.units.forEach { row ->
+            val towerKey = norm(row.towerCode)
+            val floorId = floorIds[towerKey to row.floorNumber]
+            val expectedType = if (row.unitType == ImportedUnitType.APARTMENT) LocationType.APARTMENT else LocationType.TOWNHOUSE
+            val location = floorId?.let { getLocationChildren(it).firstOrNull { child -> norm(child.code) == norm(row.unitCode) && child.type == expectedType } }
+            if (location == null) {
+                newUnits++
+                newUnitFcus += fcuRows[Triple(towerKey, row.floorNumber, norm(row.unitCode))].orEmpty().size
+            } else {
+                val config = getUnitConfiguration(location.id)
+                if (config != null) {
+                    val existingRoomKeys = getUnitRooms(config.id).map { norm(it.roomKey) }.toSet()
+                    newUnitFcus += fcuRows[Triple(towerKey, row.floorNumber, norm(row.unitCode))].orEmpty().count { norm(it.roomKey) !in existingRoomKeys }
+                }
+            }
+        }
+        val equipment = getServiceEquipment(project.id).associateBy { it.normalizedName }
+        var newEquipment = 0
+        val moves = mutableListOf<String>()
+        draft.serviceEquipment.forEach { row ->
+            val key = ServiceEquipmentRules.normalizeName(row.equipmentName).normalizedName
+            val old = equipment[key]
+            if (old == null) newEquipment++
+            else {
+                val zoneId = zoneIds[norm(row.serviceLevelCode) to norm(row.zoneCode)]
+                if (zoneId != null && old.zoneLocationId != zoneId) moves += old.equipmentName
+            }
+        }
+        return ProjectImportUpdatePreview(
+            projectId = project.id,
+            existingProjectName = project.name,
+            incomingProjectName = draft.projectName.trim(),
+            newUnits = newUnits,
+            newUnitFcus = newUnitFcus,
+            newServiceEquipment = newEquipment,
+            equipmentMoves = moves.distinct().sorted()
+        )
+    }
 
     /**
      * History-preserving workbook update. Omitted rows are retained, never deleted.

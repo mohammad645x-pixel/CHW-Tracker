@@ -347,6 +347,11 @@ fun UnitsScreen() {
                                     )
                                 }
                             }
+                            ConsultantHandoverPanel(
+                                locationId = selectedUnit!!.id,
+                                fcuLabels = tracking.fcuLabels,
+                                dao = dao
+                            )
                         }
                     } else if (isApartment) {
                         Text("Select only the rooms present in this apartment.")

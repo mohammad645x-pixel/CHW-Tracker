@@ -1296,6 +1296,11 @@ abstract class ChwDao {
         com.example.chwtracker.domain.WorkforceRules.validateTimestamp(recordedAt)
         val worker = checkNotNull(getWorkerById(workerId)) { "Worker does not exist" }
         check(worker.archivedAt == null) { "Archived workers cannot receive attendance" }
+        if (status == AttendanceStatus.ABSENT) {
+            check(getActiveAssignment(workerId) == null) {
+                "End or transfer the worker's active assignment before marking them Absent"
+            }
+        }
         val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
         val existing = getAttendance(workerId, workDate)
         val id = if (existing == null) {

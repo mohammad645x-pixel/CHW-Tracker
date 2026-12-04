@@ -27,7 +27,8 @@ private data class AppDestination(val title: String, val icon: ImageVector, val 
 
 private val destinations = listOf(
     AppDestination("Dashboard", Icons.Default.Dashboard, "Project overview and progress"),
-    AppDestination("Units", Icons.Default.Domain, "CHW units and checklist tracking"),
+    AppDestination("Units", Icons.Default.Domain, "Residential apartments and townhouses"),
+    AppDestination("Service", Icons.Default.Build, "Service equipment and Part/Zone tracking"),
     AppDestination("Attendance", Icons.Default.CalendarMonth, "Daily workforce attendance"),
     AppDestination("Floors", Icons.Default.Assignment, "Floor and apartment matrix"),
     AppDestination("Reports", Icons.Default.PictureAsPdf, "PDF report preparation")
@@ -70,6 +71,7 @@ private fun ChwTrackerApp() {
                     when (selectedTab) {
                         0 -> DashboardContent()
                         1 -> UnitsScreen()
+                        2 -> ServiceAreaScreen()
                         else -> ModulePlaceholder(destinations[selectedTab])
                     }
                 }

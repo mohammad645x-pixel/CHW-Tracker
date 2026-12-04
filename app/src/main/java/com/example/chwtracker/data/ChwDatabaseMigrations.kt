@@ -43,3 +43,25 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         )
     }
 }
+
+
+/** Adds stable workbook project identity without changing existing project rows. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS project_import_identities (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                projectId INTEGER NOT NULL,
+                projectCode TEXT NOT NULL,
+                normalizedProjectCode TEXT NOT NULL,
+                description TEXT NOT NULL,
+                createdAt INTEGER NOT NULL,
+                FOREIGN KEY(projectId) REFERENCES projects(id) ON UPDATE NO ACTION ON DELETE RESTRICT
+            )
+            """.trimIndent()
+        )
+        database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_project_import_identities_projectId ON project_import_identities(projectId)")
+        database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_project_import_identities_normalizedProjectCode ON project_import_identities(normalizedProjectCode)")
+    }
+}

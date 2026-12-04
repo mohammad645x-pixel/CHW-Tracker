@@ -170,8 +170,8 @@ data class ActivityEventEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0
 abstract class ChwDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertWorker(worker: WorkerEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertTeam(team: TeamEntity): Long
-    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertMembership(membership: TeamMembershipEntity): Long
-    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertAssignment(assignment: WorkerAssignmentEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) protected abstract suspend fun insertMembershipInternal(membership: TeamMembershipEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) protected abstract suspend fun insertAssignmentInternal(assignment: WorkerAssignmentEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertActivityEvent(event: ActivityEventEntity): Long
     @Query("SELECT * FROM workers WHERE archivedAt IS NULL ORDER BY fullName COLLATE NOCASE") abstract suspend fun getActiveWorkers(): List<WorkerEntity>
     @Query("SELECT * FROM worker_assignments WHERE workerId = :workerId AND endedAt IS NULL LIMIT 1") abstract suspend fun getActiveAssignment(workerId: Long): WorkerAssignmentEntity?
@@ -184,15 +184,25 @@ abstract class ChwDao {
         require(newAssignment.startedAt == transferredAt) { "Transfer timestamp must match new assignment start" }
         val previous = getActiveAssignment(workerId)
         if (previous != null) {
+            require(transferredAt >= previous.startedAt) { "Transfer time cannot precede the active assignment" }
             check(closeAssignment(previous.id, transferredAt) == 1) { "Previous assignment changed during transfer" }
         }
-        return insertAssignment(newAssignment)
+        return insertAssignmentInternal(newAssignment)
+    }
+    @Transaction
+    open suspend fun startAssignment(assignment: WorkerAssignmentEntity): Long {
+        require(assignment.endedAt == null) { "A new assignment must be active" }
+        check(getActiveAssignment(assignment.workerId) == null) { "Worker already has an active assignment; use transferWorker" }
+        return insertAssignmentInternal(assignment)
     }
     @Transaction
     open suspend fun moveWorkerToTeam(workerId: Long, newTeamId: Long, movedAt: Long): Long {
         val current = getPrimaryMembership(workerId)
-        if (current != null) check(closeMembership(current.id, movedAt) == 1) { "Previous team membership changed" }
-        return insertMembership(TeamMembershipEntity(workerId = workerId, teamId = newTeamId, startedAt = movedAt))
+        if (current != null) {
+            require(movedAt >= current.startedAt) { "Team change time cannot precede current membership" }
+            check(closeMembership(current.id, movedAt) == 1) { "Previous team membership changed" }
+        }
+        return insertMembershipInternal(TeamMembershipEntity(workerId = workerId, teamId = newTeamId, startedAt = movedAt))
     }
 }
 

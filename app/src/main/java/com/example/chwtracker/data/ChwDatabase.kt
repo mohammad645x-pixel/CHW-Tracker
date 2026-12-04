@@ -175,6 +175,96 @@ data class UnitRoomInput(
 
 @Dao
 abstract class ChwDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertProjectInternal(project: ProjectEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertSiteAreaInternal(area: SiteAreaEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertLocationInternal(location: LocationEntity): Long
+
+    @Query("SELECT * FROM projects WHERE name = :name AND archivedAt IS NULL LIMIT 1")
+    abstract suspend fun getActiveProjectByName(name: String): ProjectEntity?
+
+    @Query("SELECT * FROM site_areas WHERE projectId = :projectId ORDER BY id")
+    abstract suspend fun getSiteAreas(projectId: Long): List<SiteAreaEntity>
+
+    @Query("SELECT * FROM locations WHERE siteAreaId = :siteAreaId AND parentLocationId IS NULL ORDER BY id")
+    abstract suspend fun getAreaRoots(siteAreaId: Long): List<LocationEntity>
+
+    @Query("SELECT * FROM locations WHERE parentLocationId = :parentId ORDER BY code COLLATE NOCASE")
+    abstract suspend fun getLocationChildren(parentId: Long): List<LocationEntity>
+
+    /** Creates the confirmed site hierarchy in one transaction; unit numbers remain operator-entered. */
+    @Transaction
+    open suspend fun createProjectStructure(projectName: String, createdAt: Long): Long {
+        val normalizedName = projectName.trim()
+        require(normalizedName.isNotEmpty()) { "Project name cannot be blank" }
+        require(createdAt >= 0) { "Creation time cannot be negative" }
+        require(getActiveProjectByName(normalizedName) == null) { "An active project with this name already exists" }
+
+        val projectId = insertProjectInternal(ProjectEntity(name = normalizedName, createdAt = createdAt))
+        val serviceAreaId = insertSiteAreaInternal(
+            SiteAreaEntity(projectId = projectId, name = "Service Area", type = AreaType.SERVICE)
+        )
+        val residentialAreaId = insertSiteAreaInternal(
+            SiteAreaEntity(projectId = projectId, name = "Residential Area", type = AreaType.RESIDENTIAL)
+        )
+
+        listOf("Ground Floor", "Podium 01", "Podium 02").forEachIndexed { index, levelName ->
+            val levelId = insertLocationInternal(
+                LocationEntity(
+                    siteAreaId = serviceAreaId,
+                    type = LocationType.SERVICE_LEVEL,
+                    code = listOf("GF", "P01", "P02")[index],
+                    displayName = levelName,
+                    createdAt = createdAt
+                )
+            )
+            (1..15).forEach { part ->
+                val code = "Part %02d".format(part)
+                insertLocationInternal(
+                    LocationEntity(
+                        siteAreaId = serviceAreaId,
+                        parentLocationId = levelId,
+                        type = LocationType.ZONE,
+                        code = code,
+                        displayName = code,
+                        createdAt = createdAt
+                    )
+                )
+            }
+        }
+
+        (1..6).forEach { towerNumber ->
+            val towerCode = "T%02d".format(towerNumber)
+            val towerId = insertLocationInternal(
+                LocationEntity(
+                    siteAreaId = residentialAreaId,
+                    type = LocationType.TOWER,
+                    code = towerCode,
+                    displayName = "Tower $towerNumber",
+                    createdAt = createdAt
+                )
+            )
+            (1..13).forEach { floorNumber ->
+                val floorCode = "F%02d".format(floorNumber)
+                insertLocationInternal(
+                    LocationEntity(
+                        siteAreaId = residentialAreaId,
+                        parentLocationId = towerId,
+                        type = LocationType.FLOOR,
+                        code = floorCode,
+                        displayName = "Floor $floorNumber",
+                        createdAt = createdAt
+                    )
+                )
+            }
+        }
+        return projectId
+    }
+
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertUnitConfiguration(configuration: UnitConfigurationEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertUnitRoom(room: UnitRoomEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertUnitFcu(fcu: UnitFcuEntity): Long
@@ -255,7 +345,11 @@ abstract class ChwDao {
             )
         )
         val sourceRooms = getUnitRooms(source.id)
-        val sourceFcus = getUnitFcus(source.id).associateBy(UnitFcuEntity::roomId)
+        val sourceFcuList = getUnitFcus(source.id)
+        require(sourceFcuList.size == sourceRooms.size &&
+            sourceFcuList.map(UnitFcuEntity::roomId).distinct().size == sourceRooms.size
+        ) { "Source unit configuration is incomplete: every room must have exactly one FCU" }
+        val sourceFcus = sourceFcuList.associateBy(UnitFcuEntity::roomId)
         sourceRooms.forEach { sourceRoom ->
             val newRoomId = insertUnitRoom(
                 UnitRoomEntity(

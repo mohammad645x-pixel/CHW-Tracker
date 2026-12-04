@@ -157,3 +157,12 @@ The latest successful CI schema artifact contains two distinct Room databases:
 The active database version-1 schema was recovered from CI artifact `chw-tracker-room-schemas`. Its exported schema must be the baseline for any migration of `data.ChwAppDatabase`. Do not merge, rename, delete, or migrate the separate `data.local` database until its remaining references and any user-held data compatibility requirements have been audited.
 
 The current unit work screen now has a consultant handover panel connected to the existing handover repository. It presents one Pipe Scope history and separate FCU Installation, Valve Package and FCU Insulation histories for each configured residential FCU. Pending entries can be approved or rejected; rejected entries remain in history and may be resubmitted. The DAO continues to enforce approved Pipe Scope handover before Valve Package handover.
+
+### Valve Package prerequisite enforcement
+
+The active work-stage DAO now enforces the confirmed FCU sequence at the persistence boundary:
+
+- Starting or completing **Valve Package Installation** requires the same location's **Pipe Installation** stage to be Completed and its **Pipe Scope** consultant handover to be Approved.
+- Starting or completing **Valve Package Pressure Test** requires that FCU's **Valve Package Installation** stage to be Completed.
+- Other Pipe and FCU stages remain independent; no additional ordering has been inferred.
+- Completed stages cannot be reopened through the normal stage-status operation.

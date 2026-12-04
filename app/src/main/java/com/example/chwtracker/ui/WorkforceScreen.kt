@@ -42,8 +42,12 @@ import com.example.chwtracker.data.PlannedAssignmentDraft
 import com.example.chwtracker.data.PlannedAssignmentEntity
 import com.example.chwtracker.data.PlannedWorkerPosition
 import com.example.chwtracker.data.WorkTrackingRepository
+import com.example.chwtracker.data.TeamMovementHistoryRow
+import com.example.chwtracker.data.AssignmentMovementHistoryRow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.text.DateFormat
+import java.util.Date
 import java.text.DateFormat
 import java.util.Date
 import org.json.JSONObject
@@ -68,6 +72,8 @@ fun WorkforceScreen() {
     var movementHistory by remember { mutableStateOf<List<MovementHistoryRow>>(emptyList()) }
     var teams by remember { mutableStateOf<List<TeamEntity>>(emptyList()) }
     var activeGroups by remember { mutableStateOf<List<WorkGroupEntity>>(emptyList()) }
+    var teamMovementHistory by remember { mutableStateOf<List<TeamMovementHistoryRow>>(emptyList()) }
+    var assignmentMovementHistory by remember { mutableStateOf<List<AssignmentMovementHistoryRow>>(emptyList()) }
     var transferWorker by remember { mutableStateOf<WorkerEntity?>(null) }
     var targetGroupId by remember { mutableStateOf<Long?>(null) }
     var transferGroupMenu by remember { mutableStateOf(false) }
@@ -99,6 +105,8 @@ fun WorkforceScreen() {
         try {
             teams = dao.getActiveTeams()
             activeGroups = dao.getActiveWorkGroups()
+            teamMovementHistory = dao.getTeamMovementHistory(30)
+            assignmentMovementHistory = dao.getAssignmentMovementHistory(30)
             if (selectedTeamId == null || teams.none { it.id == selectedTeamId }) selectedTeamId = teams.firstOrNull()?.id
             val attendance = dao.getAttendanceForDate(today).associateBy { it.workerId }
             workers = dao.getActiveWorkers().map { worker ->
@@ -286,6 +294,48 @@ fun WorkforceScreen() {
             }
         }
 
+        Text("Worker Movement History", style = MaterialTheme.typography.titleLarge)
+        Text("Primary-team changes and work-location transfers are retained as separate timelines.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (teamMovementHistory.isEmpty() && assignmentMovementHistory.isEmpty()) {
+            Text("No worker movements have been recorded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (teamMovementHistory.isNotEmpty()) {
+            Text("Primary Team History", style = MaterialTheme.typography.titleMedium)
+            teamMovementHistory.forEach { movement ->
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("${movement.workerName} · ${movement.workerCode}", style = MaterialTheme.typography.titleSmall)
+                        Text("${movement.previousTeamName ?: "Initial team"} → ${movement.teamName}")
+                        Text("Started ${formatMovementTime(movement.startedAt)}" +
+                            (movement.endedAt?.let { " · Ended ${formatMovementTime(it)}" } ?: " · Current membership"),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        if (assignmentMovementHistory.isNotEmpty()) {
+            Text("Work Assignment History", style = MaterialTheme.typography.titleMedium)
+            assignmentMovementHistory.forEach { movement ->
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("${movement.workerName} · ${movement.workerCode}", style = MaterialTheme.typography.titleSmall)
+                        Text("${movement.previousLocationName ?: "No previous assignment"} → ${movement.locationName}")
+                        Text("${movement.workType.name} · ${movement.stageKey}" +
+                            (movement.groupName?.let { " · $it" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall)
+                        Text("Started ${formatMovementTime(movement.startedAt)}" +
+                            (movement.endedAt?.let { " · Ended ${formatMovementTime(it)}" } ?: " · Current assignment"),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (movement.previousLocationName != null) {
+                            Text("Previous task: ${movement.previousWorkType?.name ?: "—"} · ${movement.previousStageKey ?: "—"}",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
         renamingTeam?.let { team ->
             AlertDialog(
                 onDismissRequest = { if (!busy) renamingTeam = null },
@@ -465,6 +515,10 @@ fun WorkforceScreen() {
         Spacer(Modifier.height(8.dp))
     }
 }
+
+
+private fun formatMovementTime(timestamp: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(timestamp))
 
 
 @Composable

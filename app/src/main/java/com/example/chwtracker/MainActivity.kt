@@ -50,6 +50,7 @@ private val destinations = listOf(
 private fun ChwTrackerApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var pendingLocationId by remember { mutableStateOf<Long?>(null) }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val dao = remember(context) { ChwDatabaseProvider.get(context).chwDao() }
     MaterialTheme {

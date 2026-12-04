@@ -146,3 +146,14 @@ Proposed version 2 changes:
 7. Do not apply this migration until the version-1 schema snapshot is available and migration tests verify both fresh-install creation and v1 database upgrade.
 
 A project import must never call the current project-structure bootstrap in a way that creates duplicate default towers/floors/levels on top of imported rows. Import must reconcile against stable keys and create exactly one hierarchy.
+
+## Database implementation audit — 2026-12-04
+
+The latest successful CI schema artifact contains two distinct Room databases:
+
+- `com.example.chwtracker.data.ChwAppDatabase`, version 1, with the current project/location, unit FCU, workforce, work tracking, handover, alert and activity entities. The active `UnitsScreen` obtains this database through `data.ChwDatabaseProvider`.
+- `com.example.chwtracker.data.local.ChwAppDatabase`, version 2, with the older `chw_units` / checklist / attendance schema. It is a separate package and database definition; it must not be treated as the migration source for the current database.
+
+The active database version-1 schema was recovered from CI artifact `chw-tracker-room-schemas`. Its exported schema must be the baseline for any migration of `data.ChwAppDatabase`. Do not merge, rename, delete, or migrate the separate `data.local` database until its remaining references and any user-held data compatibility requirements have been audited.
+
+The current unit work screen now has a consultant handover panel connected to the existing handover repository. It presents one Pipe Scope history and separate FCU Installation, Valve Package and FCU Insulation histories for each configured residential FCU. Pending entries can be approved or rejected; rejected entries remain in history and may be resubmitted. The DAO continues to enforce approved Pipe Scope handover before Valve Package handover.

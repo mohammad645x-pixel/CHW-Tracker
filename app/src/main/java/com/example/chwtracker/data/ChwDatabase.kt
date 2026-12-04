@@ -317,12 +317,29 @@ abstract class ChwDao {
 
     @Transaction
     open suspend fun ensureWorkItem(locationId: Long, workType: WorkType, fcuId: Long?, scopeKey: String, stageKeys: List<String>, createdAt: Long): Long {
-        require(stageKeys.isNotEmpty() && stageKeys.distinct().size == stageKeys.size) { "Work stages must be non-empty and unique" }
+        require(locationId > 0) { "A valid location is required" }
+        require(createdAt >= 0) { "Creation time cannot be negative" }
+        require(scopeKey.isNotBlank()) { "Work scope key cannot be blank" }
+        require(stageKeys.isNotEmpty() && stageKeys.all { it.isNotBlank() } && stageKeys.distinct().size == stageKeys.size) {
+            "Work stages must be non-empty, non-blank, and unique"
+        }
+        require((workType == WorkType.PIPE && fcuId == null) || (workType == WorkType.FCU && fcuId != null && fcuId > 0)) {
+            "Pipe work must not reference an FCU; FCU work must reference one valid FCU"
+        }
         val existing = findWorkItem(locationId, workType, scopeKey)
-        val itemId = existing?.id ?: insertWorkItem(WorkItemEntity(locationId = locationId, workType = workType, fcuId = fcuId, scopeKey = scopeKey, createdAt = createdAt))
+        if (existing != null) {
+            check(existing.fcuId == fcuId) {
+                "The existing work scope is linked to a different FCU; refusing to reuse it"
+            }
+        }
+        val itemId = existing?.id ?: insertWorkItem(
+            WorkItemEntity(locationId = locationId, workType = workType, fcuId = fcuId, scopeKey = scopeKey, createdAt = createdAt)
+        )
         stageKeys.forEach { key ->
             if (findWorkStage(itemId, key) == null) {
-                insertWorkStageExecution(WorkStageExecutionEntity(workItemId = itemId, stageKey = key, status = ExecutionStatus.NOT_READY, updatedAt = createdAt))
+                insertWorkStageExecution(
+                    WorkStageExecutionEntity(workItemId = itemId, stageKey = key, status = ExecutionStatus.NOT_READY, updatedAt = createdAt)
+                )
             }
         }
         return itemId
@@ -501,9 +518,19 @@ abstract class ChwDao {
     open suspend fun submitConsultantHandover(workItemId: Long, kind: HandoverKind, submittedAt: Long, notes: String?): Long {
         require(submittedAt >= 0) { "Submission time cannot be negative" }
         val workItem = checkNotNull(getWorkItemById(workItemId)) { "Work item does not exist" }
-        when (kind) {
-            HandoverKind.PIPE_SCOPE -> require(workItem.workType == WorkType.PIPE) { "Pipe scope handover must belong to pipe work" }
-            else -> require(workItem.workType == WorkType.FCU) { "FCU handover must belong to an FCU work item" }
+        val requiredWorkType = if (kind == HandoverKind.PIPE_SCOPE) WorkType.PIPE else WorkType.FCU
+        require(workItem.workType == requiredWorkType) {
+            if (kind == HandoverKind.PIPE_SCOPE) "Pipe scope handover must belong to pipe work"
+            else "FCU handover must belong to an FCU work item"
+        }
+        val requiredStage = when (kind) {
+            HandoverKind.PIPE_SCOPE -> "Pipe Consultant Inspection / Handover"
+            HandoverKind.FCU_INSTALLATION -> "FCU Installation"
+            HandoverKind.VALVE_PACKAGE -> "Valve Package Installation"
+            HandoverKind.FCU_INSULATION -> "FCU Insulation"
+        }
+        check(findWorkStage(workItemId, requiredStage)?.status == ExecutionStatus.COMPLETED) {
+            "$requiredStage must be completed before submitting this consultant handover"
         }
         check(getPendingHandover(workItemId, kind) == null) { "A handover of this type is already pending" }
         if (kind == HandoverKind.VALVE_PACKAGE) {

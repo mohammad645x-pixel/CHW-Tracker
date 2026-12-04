@@ -181,7 +181,7 @@ fun WorkforceScreen() {
         }
 
         WorkGroupAssignmentPanel(dao = dao, workers = workers, today = today, onSaved = { reload++ })
-        DailyPlanningPanel(dao = dao, workers = workers, onSaved = { reload++ })
+        DailyPlanningPanel(dao = dao, workers = workers, refreshKey = reload, onSaved = { reload++ })
         if (activeGroups.isNotEmpty()) {
             Text("Active temporary groups", style = MaterialTheme.typography.titleMedium)
             activeGroups.forEach { group ->
@@ -536,6 +536,7 @@ private fun WorkGroupAssignmentPanel(
 private fun DailyPlanningPanel(
     dao: com.example.chwtracker.data.ChwDao,
     workers: List<WorkforceRow>,
+    refreshKey: Int,
     onSaved: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -557,7 +558,7 @@ private fun DailyPlanningPanel(
     var error by remember { mutableStateOf<String?>(null) }
     var revision by remember { mutableStateOf(0) }
 
-    LaunchedEffect(planDate, kind, revision) {
+    LaunchedEffect(planDate, kind, revision, refreshKey) {
         loading = true
         try {
             locations = dao.getAssignableLocations()

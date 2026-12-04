@@ -237,6 +237,22 @@ data class DashboardCounts(
     val openAlerts: Int
 )
 
+data class ReadyLocationAlertRow(val relatedId: Long, val message: String)
+data class OnHoldStageAlertRow(val relatedId: Long, val stageKey: String, val locationName: String)
+data class HandoverAlertRow(
+    val relatedId: Long,
+    val handoverKind: String,
+    val handoverStatus: String,
+    val stageKey: String?,
+    val locationName: String
+)
+data class ActionAlertCandidate(
+    val alertType: String,
+    val relatedType: String,
+    val relatedId: Long,
+    val message: String
+)
+
 @Dao
 abstract class ChwDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -1658,6 +1674,135 @@ abstract class ChwDao {
             (SELECT COUNT(*) FROM action_alerts WHERE resolvedAt IS NULL) AS openAlerts
     """)
     abstract suspend fun getDashboardCounts(workDate: String): DashboardCounts
+
+    @Query("""
+        SELECT l.id AS relatedId, l.displayName AS message
+        FROM locations l
+        INNER JOIN location_controls lc ON lc.locationId = l.id
+        WHERE lc.isReady = 1
+          AND l.archivedAt IS NULL
+          AND l.type IN ('ZONE', 'APARTMENT', 'TOWNHOUSE')
+          AND NOT EXISTS (
+              SELECT 1 FROM worker_assignments wa
+              WHERE wa.locationId = l.id AND wa.endedAt IS NULL
+          )
+        ORDER BY lc.executionOrder, l.displayName COLLATE NOCASE
+    """)
+    abstract suspend fun getReadyLocationsWithoutWorkers(): List<ReadyLocationAlertRow>
+
+    @Query("""
+        SELECT wse.id AS relatedId, wse.stageKey AS stageKey, l.displayName AS locationName
+        FROM work_stage_executions wse
+        INNER JOIN work_items wi ON wi.id = wse.workItemId
+        LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId
+        INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END
+        WHERE wse.status = 'ON_HOLD' AND l.archivedAt IS NULL
+        ORDER BY wse.updatedAt DESC, wse.id DESC
+    """)
+    abstract suspend fun getOnHoldStageAlertRows(): List<OnHoldStageAlertRow>
+
+    @Query("""
+        SELECT ch.id AS relatedId, ch.kind AS handoverKind, ch.status AS handoverStatus,
+               wse.stageKey AS stageKey, l.displayName AS locationName
+        FROM consultant_handovers ch
+        INNER JOIN work_items wi ON wi.id = ch.workItemId
+        LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId
+        INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END
+        LEFT JOIN work_stage_executions wse ON wse.workItemId = wi.id AND wse.stageKey = CASE ch.kind
+            WHEN 'PIPE_SCOPE' THEN 'Pipe Consultant Inspection / Handover'
+            WHEN 'FCU_INSTALLATION' THEN 'FCU Installation'
+            WHEN 'VALVE_PACKAGE' THEN 'Valve Package Installation'
+            WHEN 'FCU_INSULATION' THEN 'FCU Insulation'
+        END
+        WHERE ch.status IN ('PENDING', 'REJECTED') AND l.archivedAt IS NULL
+        ORDER BY COALESCE(ch.decidedAt, ch.submittedAt) DESC, ch.id DESC
+    """)
+    abstract suspend fun getHandoverAlertRows(): List<HandoverAlertRow>
+
+    @Query("SELECT * FROM action_alerts WHERE resolvedAt IS NULL")
+    abstract suspend fun getOpenActionAlertsForSync(): List<ActionAlertEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertActionAlertInternal(alert: ActionAlertEntity): Long
+
+    @Query("UPDATE action_alerts SET resolvedAt = :resolvedAt WHERE id = :alertId AND resolvedAt IS NULL")
+    protected abstract suspend fun resolveActionAlertInternal(alertId: Long, resolvedAt: Long): Int
+
+    @Transaction
+    open suspend fun syncActionAlerts(syncedAt: Long): Pair<Int, Int> {
+        require(syncedAt >= 0) { "Alert sync timestamp cannot be negative" }
+        val candidates = mutableListOf<ActionAlertCandidate>()
+        getReadyLocationsWithoutWorkers().forEach { row ->
+            candidates += ActionAlertCandidate(
+                alertType = "READY_LOCATION_WITHOUT_TEAM",
+                relatedType = "LOCATION",
+                relatedId = row.relatedId,
+                message = "${row.message} is marked Ready but has no active assigned workers"
+            )
+        }
+        getOnHoldStageAlertRows().forEach { row ->
+            candidates += ActionAlertCandidate(
+                alertType = "WORK_STAGE_ON_HOLD",
+                relatedType = "WORK_STAGE",
+                relatedId = row.relatedId,
+                message = "${row.locationName}: ${row.stageKey} is On Hold"
+            )
+        }
+        getHandoverAlertRows().forEach { row ->
+            val rejected = row.handoverStatus == "REJECTED"
+            candidates += ActionAlertCandidate(
+                alertType = if (rejected) "CONSULTANT_HANDOVER_REJECTED" else "CONSULTANT_HANDOVER_PENDING",
+                relatedType = "CONSULTANT_HANDOVER",
+                relatedId = row.relatedId,
+                message = "${row.locationName}: ${row.handoverKind.replace('_', ' ')} handover " +
+                    if (rejected) "was rejected and needs rework" else "is awaiting consultant decision"
+            )
+        }
+
+        val open = getOpenActionAlertsForSync()
+        val candidateKeys = candidates.map { "${it.alertType}|${it.relatedType}|${it.relatedId}" }.toSet()
+        val openByKey = open.associateBy { "${it.alertType}|${it.relatedType}|${it.relatedId}" }
+        var created = 0
+        var resolved = 0
+        candidates.distinctBy { "${it.alertType}|${it.relatedType}|${it.relatedId}" }.forEach { candidate ->
+            val key = "${candidate.alertType}|${candidate.relatedType}|${candidate.relatedId}"
+            if (key !in openByKey) {
+                val alertId = insertActionAlertInternal(ActionAlertEntity(
+                    alertType = candidate.alertType,
+                    relatedType = candidate.relatedType,
+                    relatedId = candidate.relatedId,
+                    message = candidate.message,
+                    createdAt = syncedAt
+                ))
+                insertActivityEvent(ActivityEventEntity(
+                    eventType = "ACTION_ALERT_CREATED",
+                    occurredAt = syncedAt,
+                    relatedType = candidate.relatedType,
+                    relatedId = candidate.relatedId,
+                    afterJson = JSONObject().put("alertId", alertId)
+                        .put("alertType", candidate.alertType).toString(),
+                    note = candidate.message
+                ))
+                created++
+            }
+        }
+        open.forEach { alert ->
+            val key = "${alert.alertType}|${alert.relatedType}|${alert.relatedId}"
+            if (key !in candidateKeys && resolveActionAlertInternal(alert.id, syncedAt) == 1) {
+                insertActivityEvent(ActivityEventEntity(
+                    eventType = "ACTION_ALERT_RESOLVED",
+                    occurredAt = syncedAt,
+                    relatedType = alert.relatedType,
+                    relatedId = alert.relatedId,
+                    beforeJson = JSONObject().put("alertId", alert.id)
+                        .put("alertType", alert.alertType).toString(),
+                    note = alert.message
+                ))
+                resolved++
+            }
+        }
+        return created to resolved
+    }
 
     @Query("SELECT * FROM action_alerts WHERE resolvedAt IS NULL ORDER BY createdAt DESC LIMIT :limit")
     abstract suspend fun getOpenActionAlerts(limit: Int = 8): List<ActionAlertEntity>

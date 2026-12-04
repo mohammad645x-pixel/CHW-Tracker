@@ -176,6 +176,7 @@ fun ServiceAreaScreen(initialLocationId: Long? = null, onLocationConsumed: () ->
         }
 
         selectedZone?.let { zone ->
+            LocationControlPanel(locationId = zone.id, dao = dao)
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${selectedLevel?.displayName} · ${zone.displayName}", style = MaterialTheme.typography.titleMedium)

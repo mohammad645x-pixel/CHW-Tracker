@@ -381,24 +381,31 @@ abstract class ChwDao {
     abstract suspend fun findWorkStage(workItemId: Long, stageKey: String): WorkStageExecutionEntity?
 
     @Transaction
-    open suspend fun ensureWorkItem(locationId: Long, workType: WorkType, fcuId: Long?, scopeKey: String, stageKeys: List<String>, createdAt: Long): Long {
+    open suspend fun ensureWorkItem(locationId: Long, workType: WorkType, fcuId: Long?, scopeKey: String, stageKeys: List<String>, createdAt: Long, serviceEquipmentId: Long? = null): Long {
         require(locationId > 0) { "A valid location is required" }
         require(createdAt >= 0) { "Creation time cannot be negative" }
         require(scopeKey.isNotBlank()) { "Work scope key cannot be blank" }
         require(stageKeys.isNotEmpty() && stageKeys.all { it.isNotBlank() } && stageKeys.distinct().size == stageKeys.size) {
             "Work stages must be non-empty, non-blank, and unique"
         }
-        require((workType == WorkType.PIPE && fcuId == null) || (workType == WorkType.FCU && fcuId != null && fcuId > 0)) {
-            "Pipe work must not reference an FCU; FCU work must reference one valid FCU"
+        require(
+            (workType == WorkType.PIPE && fcuId == null && serviceEquipmentId == null) ||
+                (workType == WorkType.FCU && ((fcuId != null && fcuId > 0 && serviceEquipmentId == null) ||
+                    (serviceEquipmentId != null && serviceEquipmentId > 0 && fcuId == null)))
+        ) { "Pipe work has no FCU reference; FCU work must reference exactly one residential or service FCU" }
+        if (serviceEquipmentId != null) {
+            val equipment = checkNotNull(getServiceEquipmentById(serviceEquipmentId)) { "Service FCU does not exist" }
+            check(equipment.equipmentType == ServiceEquipmentType.FCU) { "Only service FCUs can have an FCU work workflow" }
+            check(equipment.zoneLocationId == locationId) { "Service FCU must be tracked at its registered Part/Zone" }
         }
         val existing = findWorkItem(locationId, workType, scopeKey)
         if (existing != null) {
-            check(existing.fcuId == fcuId) {
+            check(existing.fcuId == fcuId && existing.serviceEquipmentId == serviceEquipmentId) {
                 "The existing work scope is linked to a different FCU; refusing to reuse it"
             }
         }
         val itemId = existing?.id ?: insertWorkItem(
-            WorkItemEntity(locationId = locationId, workType = workType, fcuId = fcuId, scopeKey = scopeKey, createdAt = createdAt)
+            WorkItemEntity(locationId = locationId, workType = workType, fcuId = fcuId, scopeKey = scopeKey, createdAt = createdAt, serviceEquipmentId = serviceEquipmentId)
         )
         stageKeys.forEach { key ->
             if (findWorkStage(itemId, key) == null) {

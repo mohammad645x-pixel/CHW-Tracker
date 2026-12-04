@@ -231,6 +231,7 @@ Implemented on the feature branch:
 - `ProjectImportIdentityEntity` stores stable `ProjectCode` separately from the existing project display name. Room migration 2→3 adds the identity table and unique indexes without rebuilding or deleting existing project data.
 - New Project import writes the project identity, Service Area and Residential Area, service levels/zones, towers/floors, actual unit codes, selected room/FCU configurations, and named service equipment atomically. An import activity event is recorded in the same transaction.
 - The preview exposes an explicit **Import New Project** action only after validation passes. Database writes run off the main thread. Transaction failures roll back the complete import.
+- A blank `.xlsx` template can be saved from the project import panel. It includes all nine sheets, the three service levels, 45 Parts, six towers, and 78 floors, while leaving Project identity, Units, UnitFCUs, and ServiceEquipment blank for the operator. A round-trip unit test verifies the generated template can be read and becomes valid after ProjectCode/ProjectName are filled.
 
 Implemented on the feature branch:
 - Bounded XLSX package reader using ZIP + hardened SAX XML parsing, without adding a third-party spreadsheet runtime to the APK.
@@ -248,7 +249,7 @@ Implemented on the feature branch:
 - Project update and equipment changes are recorded in activity events.
 
 Still not implemented:
-- Downloadable blank template and example workbook.
+- Clearly marked example workbook.
 - Dedicated automated Room transaction tests for import rollback, stale-preview rejection, and history guards.
 - On-device testing with a real workbook and populated project data.
 

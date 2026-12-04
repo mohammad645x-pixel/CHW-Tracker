@@ -94,8 +94,8 @@ private fun ChwTrackerApp() {
                                 }
                             }
                         }
-                        1 -> UnitsScreen(initialLocationId = pendingLocationId)
-                        2 -> ServiceAreaScreen(initialLocationId = pendingLocationId)
+                        1 -> UnitsScreen(initialLocationId = pendingLocationId, onLocationConsumed = { pendingLocationId = null })
+                        2 -> ServiceAreaScreen(initialLocationId = pendingLocationId, onLocationConsumed = { pendingLocationId = null })
                         3 -> WorkforceScreen()
                         else -> ModulePlaceholder(destinations[selectedTab])
                     }

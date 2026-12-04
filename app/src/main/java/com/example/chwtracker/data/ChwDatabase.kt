@@ -589,17 +589,25 @@ abstract class ChwDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertActivityEvent(event: ActivityEventEntity): Long
     @Query("SELECT * FROM workers WHERE archivedAt IS NULL ORDER BY fullName COLLATE NOCASE") abstract suspend fun getActiveWorkers(): List<WorkerEntity>
     @Query("SELECT * FROM worker_assignments WHERE workerId = :workerId AND endedAt IS NULL LIMIT 1") abstract suspend fun getActiveAssignment(workerId: Long): WorkerAssignmentEntity?
+    @Query("SELECT * FROM worker_assignments WHERE workerId = :workerId ORDER BY startedAt DESC, id DESC LIMIT 1") abstract suspend fun getLatestAssignment(workerId: Long): WorkerAssignmentEntity?
     @Query("SELECT * FROM team_memberships WHERE workerId = :workerId AND endedAt IS NULL LIMIT 1") abstract suspend fun getPrimaryMembership(workerId: Long): TeamMembershipEntity?
+    @Query("SELECT * FROM team_memberships WHERE workerId = :workerId ORDER BY startedAt DESC, id DESC LIMIT 1") abstract suspend fun getLatestMembership(workerId: Long): TeamMembershipEntity?
     @Query("UPDATE worker_assignments SET endedAt = :endedAt WHERE id = :assignmentId AND endedAt IS NULL") abstract suspend fun closeAssignment(assignmentId: Long, endedAt: Long): Int
     @Query("UPDATE team_memberships SET endedAt = :endedAt WHERE id = :membershipId AND endedAt IS NULL") abstract suspend fun closeMembership(membershipId: Long, endedAt: Long): Int
     @Transaction
     open suspend fun transferWorker(workerId: Long, newAssignment: WorkerAssignmentEntity, transferredAt: Long): Long {
         require(newAssignment.workerId == workerId) { "Assignment worker does not match transfer worker" }
         require(newAssignment.startedAt == transferredAt) { "Transfer timestamp must match new assignment start" }
+        require(transferredAt >= 0) { "Transfer time cannot be negative" }
         val previous = getActiveAssignment(workerId)
         if (previous != null) {
             require(transferredAt >= previous.startedAt) { "Transfer time cannot precede the active assignment" }
             check(closeAssignment(previous.id, transferredAt) == 1) { "Previous assignment changed during transfer" }
+        } else {
+            val latest = getLatestAssignment(workerId)
+            require(latest == null || (latest.endedAt != null && transferredAt >= latest.endedAt)) {
+                "New assignment cannot overlap or precede the worker's previous assignment"
+            }
         }
         return insertAssignmentInternal(newAssignment)
     }
@@ -607,14 +615,24 @@ abstract class ChwDao {
     open suspend fun startAssignment(assignment: WorkerAssignmentEntity): Long {
         require(assignment.endedAt == null) { "A new assignment must be active" }
         check(getActiveAssignment(assignment.workerId) == null) { "Worker already has an active assignment; use transferWorker" }
+        val latest = getLatestAssignment(assignment.workerId)
+        require(latest == null || (latest.endedAt != null && assignment.startedAt >= latest.endedAt)) {
+            "New assignment cannot overlap or precede the worker's previous assignment"
+        }
         return insertAssignmentInternal(assignment)
     }
     @Transaction
     open suspend fun moveWorkerToTeam(workerId: Long, newTeamId: Long, movedAt: Long): Long {
+        require(movedAt >= 0) { "Team change time cannot be negative" }
         val current = getPrimaryMembership(workerId)
         if (current != null) {
             require(movedAt >= current.startedAt) { "Team change time cannot precede current membership" }
             check(closeMembership(current.id, movedAt) == 1) { "Previous team membership changed" }
+        } else {
+            val latest = getLatestMembership(workerId)
+            require(latest == null || (latest.endedAt != null && movedAt >= latest.endedAt)) {
+                "New team membership cannot overlap or precede the worker's previous membership"
+            }
         }
         return insertMembershipInternal(TeamMembershipEntity(workerId = workerId, teamId = newTeamId, startedAt = movedAt))
     }

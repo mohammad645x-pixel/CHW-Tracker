@@ -42,7 +42,7 @@ import com.example.chwtracker.data.UnitType
 import kotlinx.coroutines.launch
 
 @Composable
-fun UnitsScreen(initialLocationId: Long? = null) {
+fun UnitsScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = remember { ChwDatabaseProvider.get(context).chwDao() }
@@ -114,6 +114,7 @@ fun UnitsScreen(initialLocationId: Long? = null) {
             showError(error)
         } finally {
             busy = false
+            onLocationConsumed()
         }
     }
 

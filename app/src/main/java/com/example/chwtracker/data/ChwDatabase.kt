@@ -1305,9 +1305,25 @@ abstract class ChwDao {
         require(newAssignment.workerId == workerId && newAssignment.startedAt == transferredAt) {
             "Transfer assignment must match the worker and transfer timestamp"
         }
+        val targetLocation = checkNotNull(getLocation(newAssignment.locationId)) { "Target work location does not exist" }
+        check(targetLocation.archivedAt == null && targetLocation.type in setOf(LocationType.ZONE, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
+            "Choose an active Part/Zone, Apartment or Townhouse"
+        }
+        val allowedStages = if (newAssignment.workType == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES else WorkTrackingRepository.FCU_STAGES
+        require(newAssignment.stageKey in allowedStages) { "Target stage does not belong to the selected work type" }
+        check(getAttendance(workerId, java.time.LocalDate.now().toString())?.status == AttendanceStatus.PRESENT) {
+            "Only a worker marked Present today can be transferred to an active assignment"
+        }
         val targetGroupId = newAssignment.workGroupId
         if (targetGroupId != null) {
             check(getActiveWorkGroups().any { it.id == targetGroupId }) { "Target work group is not active" }
+            val groupAssignments = getActiveAssignmentsForGroup(targetGroupId)
+            check(groupAssignments.isNotEmpty()) { "Target work group has no active task" }
+            check(groupAssignments.all {
+                it.locationId == newAssignment.locationId &&
+                    it.workType == newAssignment.workType &&
+                    it.stageKey == newAssignment.stageKey
+            }) { "Target assignment must match the active work group's location and stage" }
         }
         val old = getActiveAssignment(workerId)
         val oldGroupMember = getActiveWorkGroupMembership(workerId)

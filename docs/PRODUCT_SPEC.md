@@ -154,3 +154,18 @@ PDF report types agreed:
 - Add unit tests for assignment conflicts, transfers, daily plan snapshots, completion rules, unit copying, and workflow dependencies.
 - Distinguish confirmed requirements from unresolved decisions in code and documentation.
 - A successful CI build proves compilation/tests only; it does not prove correct device behavior. Device validation remains required.
+
+
+## 12. Project setup and Excel import
+
+- The operator can initialize a project by importing a structured Excel workbook containing the project's Service Area and Residential Area configuration.
+- The workbook must support the actual tower, floor, apartment/Townhouse, room, and FCU configuration rather than relying on assumed counts or sequential numbering.
+- Service Area equipment (FCU, FAHU, AHU) is entered as individual equipment rows and assigned to its Part/Zone. The required location granularity is Part/Zone; an internal room or sub-location is not required.
+- Each Service Area equipment item has a human-readable unique name chosen by the operator. It does not have to be numeric or follow a generated numbering scheme. Names must be unique within the project and are used to distinguish and reference equipment consistently.
+- The import workbook should use separate, clearly defined sheets for project information, service locations/equipment, residential towers/floors/units, and unit room/FCU configuration. Exact final sheet columns are to be designed before implementation.
+- Import must run a validation and preview step before writing data. Report duplicate names/identifiers, missing parent locations, invalid hierarchy, and incompatible unit/room configurations with sheet and row references.
+- Require explicit operator confirmation before committing an import.
+- Support creating a new project and updating an existing project. An update must not delete or overwrite execution history, attendance, assignments, consultant handovers, alerts, or activity events.
+- Apply a confirmed import atomically; if validation or persistence fails, do not leave a partially imported project.
+- The app database remains the operational source of truth after import. Excel is an import/update mechanism, not a live linked database.
+- Do not invent project counts, apartment identifiers, room layouts, FCU counts, or Service Area equipment names.

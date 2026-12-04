@@ -435,9 +435,12 @@ abstract class ChwDao {
                 newUnitFcus += fcuRows[Triple(towerKey, row.floorNumber, norm(row.unitCode))].orEmpty().size
             } else {
                 val config = getUnitConfiguration(location.id)
-                if (config != null) {
+                val importedRows = fcuRows[Triple(towerKey, row.floorNumber, norm(row.unitCode))].orEmpty()
+                if (config == null) {
+                    newUnitFcus += importedRows.size
+                } else {
                     val existingRoomKeys = getUnitRooms(config.id).map { norm(it.roomKey) }.toSet()
-                    newUnitFcus += fcuRows[Triple(towerKey, row.floorNumber, norm(row.unitCode))].orEmpty().count { norm(it.roomKey) !in existingRoomKeys }
+                    newUnitFcus += importedRows.count { norm(it.roomKey) !in existingRoomKeys }
                 }
             }
         }

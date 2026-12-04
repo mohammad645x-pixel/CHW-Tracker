@@ -2,7 +2,6 @@ package com.example.chwtracker.domain
 
 import com.example.chwtracker.data.UnitType
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test

@@ -44,6 +44,11 @@ import com.example.chwtracker.data.PlannedWorkerPosition
 import com.example.chwtracker.data.WorkTrackingRepository
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.text.DateFormat
+import java.util.Date
+import org.json.JSONObject
+
+private data class MovementHistoryRow(val workerLabel: String, val summary: String, val occurredAt: Long)
 
 private data class WorkforceRow(
     val worker: WorkerEntity,
@@ -60,6 +65,7 @@ fun WorkforceScreen() {
     val dao = remember(context) { ChwDatabaseProvider.get(context).chwDao() }
     val scope = rememberCoroutineScope()
     var workers by remember { mutableStateOf<List<WorkforceRow>>(emptyList()) }
+    var movementHistory by remember { mutableStateOf<List<MovementHistoryRow>>(emptyList()) }
     var teams by remember { mutableStateOf<List<TeamEntity>>(emptyList()) }
     var activeGroups by remember { mutableStateOf<List<WorkGroupEntity>>(emptyList()) }
     var transferWorker by remember { mutableStateOf<WorkerEntity?>(null) }
@@ -99,6 +105,27 @@ fun WorkforceScreen() {
                 val membership = dao.getPrimaryMembership(worker.id)
                 val assignment = dao.getActiveAssignment(worker.id)
                 WorkforceRow(worker, teams.firstOrNull { it.id == membership?.teamId }?.name ?: "No primary team", membership?.teamId, attendance[worker.id]?.status, assignment != null, assignment)
+            }
+            movementHistory = dao.getWorkerMovementEvents(30).map { event ->
+                val worker = event.workerId?.let { dao.getWorkerById(it) }
+                val before = JSONObject(event.beforeJson ?: "{}")
+                val after = JSONObject(event.afterJson ?: "{}")
+                val summary = if (event.eventType == "WORKER_ASSIGNMENT_TRANSFERRED") {
+                    val oldId = before.optLong("locationId").takeIf { it > 0 }
+                    val newId = after.optLong("locationId").takeIf { it > 0 } ?: event.locationId
+                    val oldName = oldId?.let { dao.getLocation(it)?.displayName } ?: "Previous location"
+                    val newName = newId?.let { dao.getLocation(it)?.displayName } ?: "New location"
+                    val oldTask = listOf(before.optString("workType"), before.optString("stageKey")).filter { it.isNotBlank() }.joinToString(" · ")
+                    val newTask = listOf(after.optString("workType"), after.optString("stageKey")).filter { it.isNotBlank() }.joinToString(" · ")
+                    "Assignment: $oldName ($oldTask) → $newName ($newTask)"
+                } else {
+                    val oldId = before.optLong("teamId").takeIf { it > 0 }
+                    val newId = after.optLong("teamId").takeIf { it > 0 } ?: event.teamId
+                    val oldName = oldId?.let { dao.getTeamForHistory(it)?.name } ?: "Previous team"
+                    val newName = after.optString("teamName").takeIf { it.isNotBlank() } ?: newId?.let { dao.getTeamForHistory(it)?.name } ?: "New team"
+                    "Primary team: $oldName → $newName"
+                }
+                MovementHistoryRow(worker?.let { "${it.fullName} · ${it.workerCode}" } ?: "Worker #${event.workerId ?: 0}", summary, event.occurredAt)
             }
             error = null
         } catch (e: Exception) {
@@ -182,6 +209,20 @@ fun WorkforceScreen() {
 
         WorkGroupAssignmentPanel(dao = dao, workers = workers, today = today, onSaved = { reload++ })
         DailyPlanningPanel(dao = dao, workers = workers, refreshKey = reload, onSaved = { reload++ })
+        Text("Worker movement history", style = MaterialTheme.typography.titleLarge)
+        if (movementHistory.isEmpty()) {
+            Text("Worker team and assignment movements will appear here when recorded.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            movementHistory.forEach { movement ->
+                Card {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(movement.workerLabel, style = MaterialTheme.typography.titleSmall)
+                        Text(movement.summary, style = MaterialTheme.typography.bodyMedium)
+                        Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(movement.occurredAt)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
         if (activeGroups.isNotEmpty()) {
             Text("Active temporary groups", style = MaterialTheme.typography.titleMedium)
             activeGroups.forEach { group ->

@@ -1416,9 +1416,15 @@ abstract class ChwDao {
         check(oldGroupMember == null || old?.workGroupId == oldGroupMember.workGroupId) {
             "Worker has an inconsistent active group membership; transfer was stopped"
         }
+        check(targetGroupId == null || targetGroupId != oldGroupMember?.workGroupId) {
+            "Choose a different work group for the transfer"
+        }
         val newId = transferWorker(workerId, newAssignment, transferredAt)
         if (oldGroupMember != null) {
             check(closeWorkGroupMember(oldGroupMember.id, transferredAt) == 1) { "Previous group membership changed" }
+            if (getActiveWorkGroupMembers(oldGroupMember.workGroupId).isEmpty()) {
+                closeTemporaryWorkGroup(oldGroupMember.workGroupId, transferredAt)
+            }
         }
         if (targetGroupId != null) {
             insertWorkGroupMemberInternal(WorkGroupMemberEntity(

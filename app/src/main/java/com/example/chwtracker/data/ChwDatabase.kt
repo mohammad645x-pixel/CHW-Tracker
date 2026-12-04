@@ -26,6 +26,7 @@ enum class AttendanceStatus { PRESENT, ABSENT }
 enum class Priority { HIGH, MEDIUM, LOW }
 enum class ExecutionStatus { NOT_READY, READY, IN_PROGRESS, ON_HOLD, COMPLETED }
 enum class WorkType { PIPE, FCU }
+enum class ServiceEquipmentType { FCU, FAHU, AHU }
 enum class HandoverStatus { PENDING, APPROVED, REJECTED }
 enum class HandoverKind { PIPE_SCOPE, FCU_INSTALLATION, VALVE_PACKAGE, FCU_INSULATION }
 enum class PlanKind { ORIGINAL, ACTUAL }
@@ -45,6 +46,8 @@ class ChwConverters {
     @TypeConverter fun priority(value: String?): Priority? = value?.let(Priority::valueOf)
     @TypeConverter fun executionStatus(value: ExecutionStatus?): String? = value?.name
     @TypeConverter fun executionStatus(value: String?): ExecutionStatus? = value?.let(ExecutionStatus::valueOf)
+    @TypeConverter fun serviceEquipmentType(value: ServiceEquipmentType?): String? = value?.name
+    @TypeConverter fun serviceEquipmentType(value: String?): ServiceEquipmentType? = value?.let(ServiceEquipmentType::valueOf)
     @TypeConverter fun workType(value: WorkType?): String? = value?.name
     @TypeConverter fun workType(value: String?): WorkType? = value?.let(WorkType::valueOf)
     @TypeConverter fun handoverStatus(value: HandoverStatus?): String? = value?.name
@@ -149,8 +152,28 @@ data class PlannedAssignmentWorkerEntity(@PrimaryKey(autoGenerate = true) val id
 @Entity(tableName = "worker_assignments", foreignKeys = [ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkGroupEntity::class, parentColumns = ["id"], childColumns = ["workGroupId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("workerId"), Index("locationId"), Index("workGroupId"), Index(value = ["workerId", "endedAt"])])
 data class WorkerAssignmentEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workerId: Long, val workGroupId: Long? = null, val locationId: Long, val workType: WorkType, val stageKey: String, val startedAt: Long, val endedAt: Long? = null)
 
-@Entity(tableName = "work_items", foreignKeys = [ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = UnitFcuEntity::class, parentColumns = ["id"], childColumns = ["fcuId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("locationId"), Index("fcuId")])
-data class WorkItemEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val locationId: Long, val workType: WorkType, val fcuId: Long? = null, val scopeKey: String, val createdAt: Long)
+@Entity(tableName = "service_equipment", foreignKeys = [
+    ForeignKey(entity = ProjectEntity::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.RESTRICT),
+    ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["zoneLocationId"], onDelete = ForeignKey.RESTRICT)
+], indices = [
+    Index("projectId"),
+    Index("zoneLocationId"),
+    Index(value = ["projectId", "normalizedName"], unique = true)
+])
+data class ServiceEquipmentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val equipmentName: String,
+    val normalizedName: String,
+    val equipmentType: ServiceEquipmentType,
+    val zoneLocationId: Long,
+    val description: String = "",
+    val createdAt: Long,
+    val archivedAt: Long? = null
+)
+
+@Entity(tableName = "work_items", foreignKeys = [ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = UnitFcuEntity::class, parentColumns = ["id"], childColumns = ["fcuId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = ServiceEquipmentEntity::class, parentColumns = ["id"], childColumns = ["serviceEquipmentId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("locationId"), Index("fcuId"), Index("serviceEquipmentId")])
+data class WorkItemEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val locationId: Long, val workType: WorkType, val fcuId: Long? = null, val scopeKey: String, val createdAt: Long, val serviceEquipmentId: Long? = null)
 
 @Entity(tableName = "work_stage_executions", foreignKeys = [ForeignKey(entity = WorkItemEntity::class, parentColumns = ["id"], childColumns = ["workItemId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("workItemId"), Index(value = ["workItemId", "stageKey"])])
 data class WorkStageExecutionEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workItemId: Long, val stageKey: String, val status: ExecutionStatus, val startedAt: Long? = null, val completedAt: Long? = null, val updatedAt: Long)
@@ -176,6 +199,47 @@ data class UnitRoomInput(
 
 @Dao
 abstract class ChwDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertServiceEquipmentInternal(equipment: ServiceEquipmentEntity): Long
+
+    @Query("SELECT * FROM service_equipment WHERE projectId = :projectId AND archivedAt IS NULL ORDER BY normalizedName COLLATE NOCASE")
+    abstract suspend fun getServiceEquipment(projectId: Long): List<ServiceEquipmentEntity>
+
+    @Query("SELECT * FROM service_equipment WHERE zoneLocationId = :zoneLocationId AND archivedAt IS NULL ORDER BY normalizedName COLLATE NOCASE")
+    abstract suspend fun getServiceEquipmentForZone(zoneLocationId: Long): List<ServiceEquipmentEntity>
+
+    @Query("SELECT * FROM service_equipment WHERE id = :equipmentId AND archivedAt IS NULL LIMIT 1")
+    abstract suspend fun getServiceEquipmentById(equipmentId: Long): ServiceEquipmentEntity?
+
+    @Query("SELECT sa.projectId FROM locations l INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE l.id = :locationId LIMIT 1")
+    abstract suspend fun getProjectIdForLocation(locationId: Long): Long?
+
+    @Query("SELECT * FROM locations WHERE id = :locationId LIMIT 1")
+    abstract suspend fun getLocation(locationId: Long): LocationEntity?
+
+    @Transaction
+    open suspend fun registerServiceEquipment(projectId: Long, zoneLocationId: Long, equipmentName: String, equipmentType: ServiceEquipmentType, description: String, createdAt: Long): Long {
+        require(projectId > 0 && zoneLocationId > 0) { "A valid project and service zone are required" }
+        require(createdAt >= 0) { "Creation time cannot be negative" }
+        val cleanName = equipmentName.trim()
+        require(cleanName.isNotEmpty()) { "Equipment name cannot be blank" }
+        val zone = checkNotNull(getLocation(zoneLocationId)) { "Service zone does not exist" }
+        require(zone.type == LocationType.ZONE) { "Service equipment must be assigned to a Part/Zone" }
+        require(getProjectIdForLocation(zoneLocationId) == projectId) { "Service zone does not belong to the selected project" }
+        val normalized = cleanName.lowercase(java.util.Locale.ROOT)
+        require(getServiceEquipment(projectId).none { it.normalizedName == normalized }) { "Equipment name already exists in this project" }
+        return insertServiceEquipmentInternal(
+            ServiceEquipmentEntity(
+                projectId = projectId,
+                equipmentName = cleanName,
+                normalizedName = normalized,
+                equipmentType = equipmentType,
+                zoneLocationId = zoneLocationId,
+                description = description.trim(),
+                createdAt = createdAt
+            )
+        )
+    }
     @Insert(onConflict = OnConflictStrategy.ABORT)
     protected abstract suspend fun insertProjectInternal(project: ProjectEntity): Long
 
@@ -637,8 +701,8 @@ abstract class ChwDao {
 }
 
 @Database(
-    entities = [ProjectEntity::class, SiteAreaEntity::class, LocationEntity::class, UnitConfigurationEntity::class, UnitRoomEntity::class, UnitFcuEntity::class, WorkerEntity::class, TeamEntity::class, TeamMembershipEntity::class, WorkGroupEntity::class, WorkGroupMemberEntity::class, AttendanceEntity::class, DailyPlanEntity::class, PlannedAssignmentEntity::class, PlannedAssignmentWorkerEntity::class, WorkerAssignmentEntity::class, WorkItemEntity::class, WorkStageExecutionEntity::class, LocationControlEntity::class, ConsultantHandoverEntity::class, ActionAlertEntity::class, ActivityEventEntity::class],
-    version = 1,
+    entities = [ProjectEntity::class, SiteAreaEntity::class, LocationEntity::class, UnitConfigurationEntity::class, UnitRoomEntity::class, UnitFcuEntity::class, WorkerEntity::class, TeamEntity::class, TeamMembershipEntity::class, WorkGroupEntity::class, WorkGroupMemberEntity::class, AttendanceEntity::class, DailyPlanEntity::class, PlannedAssignmentEntity::class, PlannedAssignmentWorkerEntity::class, WorkerAssignmentEntity::class, ServiceEquipmentEntity::class, WorkItemEntity::class, WorkStageExecutionEntity::class, LocationControlEntity::class, ConsultantHandoverEntity::class, ActionAlertEntity::class, ActivityEventEntity::class],
+    version = 2,
     exportSchema = true
 )
 @TypeConverters(ChwConverters::class)

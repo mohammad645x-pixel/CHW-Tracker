@@ -299,6 +299,50 @@ abstract class ChwDao {
         return projectId
     }
 
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertWorkItem(item: WorkItemEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertWorkStageExecution(stage: WorkStageExecutionEntity): Long
+    @Update abstract suspend fun updateWorkStageExecution(stage: WorkStageExecutionEntity)
+
+    @Query("SELECT * FROM work_items WHERE locationId = :locationId AND workType = :workType AND scopeKey = :scopeKey LIMIT 1")
+    abstract suspend fun findWorkItem(locationId: Long, workType: WorkType, scopeKey: String): WorkItemEntity?
+
+    @Query("SELECT * FROM work_items WHERE locationId = :locationId ORDER BY workType, scopeKey")
+    abstract suspend fun getWorkItemsForLocation(locationId: Long): List<WorkItemEntity>
+
+    @Query("SELECT * FROM work_stage_executions WHERE workItemId = :workItemId ORDER BY id")
+    abstract suspend fun getWorkStages(workItemId: Long): List<WorkStageExecutionEntity>
+
+    @Query("SELECT * FROM work_stage_executions WHERE workItemId = :workItemId AND stageKey = :stageKey LIMIT 1")
+    abstract suspend fun findWorkStage(workItemId: Long, stageKey: String): WorkStageExecutionEntity?
+
+    @Transaction
+    open suspend fun ensureWorkItem(locationId: Long, workType: WorkType, fcuId: Long?, scopeKey: String, stageKeys: List<String>, createdAt: Long): Long {
+        require(stageKeys.isNotEmpty() && stageKeys.distinct().size == stageKeys.size) { "Work stages must be non-empty and unique" }
+        val existing = findWorkItem(locationId, workType, scopeKey)
+        val itemId = existing?.id ?: insertWorkItem(WorkItemEntity(locationId = locationId, workType = workType, fcuId = fcuId, scopeKey = scopeKey, createdAt = createdAt))
+        stageKeys.forEach { key ->
+            if (findWorkStage(itemId, key) == null) {
+                insertWorkStageExecution(WorkStageExecutionEntity(workItemId = itemId, stageKey = key, status = ExecutionStatus.NOT_READY, updatedAt = createdAt))
+            }
+        }
+        return itemId
+    }
+
+    @Transaction
+    open suspend fun setWorkStageStatus(workItemId: Long, stageKey: String, status: ExecutionStatus, changedAt: Long): Boolean {
+        val current = checkNotNull(findWorkStage(workItemId, stageKey)) { "Work stage does not exist" }
+        require(status != ExecutionStatus.READY && status != ExecutionStatus.NOT_READY || current.status != ExecutionStatus.COMPLETED) {
+            "A completed stage cannot be reset through this action"
+        }
+        if (current.status == ExecutionStatus.COMPLETED && status != ExecutionStatus.COMPLETED) {
+            throw IllegalStateException("Completed stages are historical records and cannot be reopened here")
+        }
+        val startedAt = current.startedAt ?: if (status == ExecutionStatus.IN_PROGRESS || status == ExecutionStatus.COMPLETED) changedAt else null
+        val completedAt = if (status == ExecutionStatus.COMPLETED) current.completedAt ?: changedAt else current.completedAt
+        updateWorkStageExecution(current.copy(status = status, startedAt = startedAt, completedAt = completedAt, updatedAt = changedAt))
+        return true
+    }
+
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertUnitConfiguration(configuration: UnitConfigurationEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertUnitRoom(room: UnitRoomEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertUnitFcu(fcu: UnitFcuEntity): Long

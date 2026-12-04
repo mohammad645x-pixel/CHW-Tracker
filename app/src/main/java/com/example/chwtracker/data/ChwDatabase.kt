@@ -901,6 +901,65 @@ abstract class ChwDao {
     @Query("SELECT * FROM locations WHERE id = :locationId")
     abstract suspend fun getLocation(locationId: Long): LocationEntity?
 
+    @Query("SELECT * FROM location_controls WHERE locationId = :locationId LIMIT 1")
+    abstract suspend fun getLocationControl(locationId: Long): LocationControlEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertLocationControlInternal(control: LocationControlEntity): Long
+
+    @Query("""
+        UPDATE location_controls
+        SET isReady = :isReady, priority = :priority, executionOrder = :executionOrder,
+            status = :status, updatedAt = :updatedAt
+        WHERE locationId = :locationId
+    """)
+    protected abstract suspend fun updateLocationControlInternal(
+        locationId: Long, isReady: Boolean, priority: Priority,
+        executionOrder: Int, status: ExecutionStatus?, updatedAt: Long
+    ): Int
+
+    @Transaction
+    open suspend fun saveLocationControl(
+        locationId: Long,
+        isReady: Boolean,
+        priority: Priority,
+        executionOrder: Int,
+        status: ExecutionStatus?,
+        updatedAt: Long
+    ) {
+        require(executionOrder >= 1) { "Execution order must be 1 or greater" }
+        val location = checkNotNull(getLocation(locationId)) { "Location does not exist" }
+        require(location.archivedAt == null) { "Archived locations cannot be updated" }
+        require(location.type in listOf(LocationType.ZONE, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
+            "Controls can only be set for a Zone, Apartment or Townhouse"
+        }
+        val previous = getLocationControl(locationId)
+        val before = previous?.let {
+            JSONObject().put("isReady", it.isReady).put("priority", it.priority.name)
+                .put("executionOrder", it.executionOrder).put("status", it.status?.name).toString()
+        }
+        if (previous == null) {
+            insertLocationControlInternal(LocationControlEntity(
+                locationId = locationId, isReady = isReady, priority = priority,
+                executionOrder = executionOrder, status = status, updatedAt = updatedAt
+            ))
+        } else {
+            check(updateLocationControlInternal(
+                locationId, isReady, priority, executionOrder, status, updatedAt
+            ) == 1) { "Location controls changed while saving" }
+        }
+        val after = JSONObject().put("isReady", isReady).put("priority", priority.name)
+            .put("executionOrder", executionOrder).put("status", status?.name).toString()
+        if (before != after) {
+            insertActivityEvent(ActivityEventEntity(
+                eventType = "LOCATION_CONTROLS_UPDATED", occurredAt = updatedAt,
+                relatedType = "LOCATION", relatedId = locationId, locationId = locationId,
+                beforeJson = before, afterJson = after,
+                note = "Readiness, priority, execution order or location status updated"
+            ))
+        }
+    }
+
     @Query("SELECT * FROM unit_configurations WHERE locationId = :locationId LIMIT 1")
     abstract suspend fun getUnitConfiguration(locationId: Long): UnitConfigurationEntity?
 

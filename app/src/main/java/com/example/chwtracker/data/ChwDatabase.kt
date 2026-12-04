@@ -1841,6 +1841,18 @@ abstract class ChwDao {
     @Query("SELECT * FROM activity_events ORDER BY occurredAt DESC, id DESC LIMIT :limit")
     abstract suspend fun getRecentActivityEvents(limit: Int = 8): List<ActivityEventEntity>
 
+    @Query("""
+        SELECT * FROM activity_events
+        WHERE eventType IN ('WORKER_ASSIGNMENT_TRANSFERRED', 'WORKER_TEAM_CHANGED', 'WORKER_PRIMARY_TEAM_CHANGED')
+        ORDER BY occurredAt DESC, id DESC
+        LIMIT :limit
+    """)
+    abstract suspend fun getWorkerMovementEvents(limit: Int = 30): List<ActivityEventEntity>
+
+    @Query("SELECT * FROM teams WHERE id = :teamId LIMIT 1")
+    abstract suspend fun getTeamForHistory(teamId: Long): TeamEntity?
+
+
     @Transaction
     open suspend fun closeTemporaryWorkGroup(groupId: Long, endedAt: Long) {
         com.example.chwtracker.domain.WorkforceRules.validateTimestamp(endedAt)

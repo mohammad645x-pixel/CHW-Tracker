@@ -222,6 +222,21 @@ data class UnitRoomInput(
     val isCustomName: Boolean
 )
 
+data class DashboardCounts(
+    val totalWorkers: Int,
+    val assignedWorkers: Int,
+    val activeWorkGroups: Int,
+    val activeTeams: Int,
+    val totalUnits: Int,
+    val readyLocations: Int,
+    val inProgressStages: Int,
+    val onHoldStages: Int,
+    val completedStages: Int,
+    val presentToday: Int,
+    val absentToday: Int,
+    val openAlerts: Int
+)
+
 @Dao
 abstract class ChwDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -1625,6 +1640,30 @@ abstract class ChwDao {
         ))
         return newId
     }
+
+    @Query("""
+        SELECT
+            (SELECT COUNT(*) FROM workers WHERE archivedAt IS NULL) AS totalWorkers,
+            (SELECT COUNT(*) FROM worker_assignments WHERE endedAt IS NULL) AS assignedWorkers,
+            (SELECT COUNT(*) FROM work_groups WHERE endedAt IS NULL) AS activeWorkGroups,
+            (SELECT COUNT(*) FROM teams WHERE archivedAt IS NULL) AS activeTeams,
+            (SELECT COUNT(*) FROM locations WHERE archivedAt IS NULL AND type IN ('APARTMENT', 'TOWNHOUSE')) AS totalUnits,
+            (SELECT COUNT(*) FROM location_controls lc INNER JOIN locations l ON l.id = lc.locationId
+                WHERE lc.isReady = 1 AND l.archivedAt IS NULL) AS readyLocations,
+            (SELECT COUNT(*) FROM work_stage_executions WHERE status = 'IN_PROGRESS') AS inProgressStages,
+            (SELECT COUNT(*) FROM work_stage_executions WHERE status = 'ON_HOLD') AS onHoldStages,
+            (SELECT COUNT(*) FROM work_stage_executions WHERE status = 'COMPLETED') AS completedStages,
+            (SELECT COUNT(*) FROM attendance WHERE workDate = :workDate AND status = 'PRESENT') AS presentToday,
+            (SELECT COUNT(*) FROM attendance WHERE workDate = :workDate AND status = 'ABSENT') AS absentToday,
+            (SELECT COUNT(*) FROM action_alerts WHERE resolvedAt IS NULL) AS openAlerts
+    """)
+    abstract suspend fun getDashboardCounts(workDate: String): DashboardCounts
+
+    @Query("SELECT * FROM action_alerts WHERE resolvedAt IS NULL ORDER BY createdAt DESC LIMIT :limit")
+    abstract suspend fun getOpenActionAlerts(limit: Int = 8): List<ActionAlertEntity>
+
+    @Query("SELECT * FROM activity_events ORDER BY occurredAt DESC, id DESC LIMIT :limit")
+    abstract suspend fun getRecentActivityEvents(limit: Int = 8): List<ActivityEventEntity>
 
     @Transaction
     open suspend fun closeTemporaryWorkGroup(groupId: Long, endedAt: Long) {

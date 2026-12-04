@@ -15,6 +15,7 @@ import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Update
+import com.example.chwtracker.domain.AssignmentTimelineRules
 
 /** Persisted domain values. Keep these stable; changing a stored name requires a migration. */
 enum class AreaType { SERVICE, RESIDENTIAL }
@@ -601,13 +602,12 @@ abstract class ChwDao {
         require(transferredAt >= 0) { "Transfer time cannot be negative" }
         val previous = getActiveAssignment(workerId)
         if (previous != null) {
-            require(transferredAt >= previous.startedAt) { "Transfer time cannot precede the active assignment" }
+            AssignmentTimelineRules.requireValidTransfer(previous.startedAt, transferredAt)
             check(closeAssignment(previous.id, transferredAt) == 1) { "Previous assignment changed during transfer" }
         } else {
             val latest = getLatestAssignment(workerId)
-            require(latest == null || (latest.endedAt != null && transferredAt >= latest.endedAt)) {
-                "New assignment cannot overlap or precede the worker's previous assignment"
-            }
+            check(latest == null || latest.endedAt != null) { "Worker has an open assignment that cannot be transferred safely" }
+            AssignmentTimelineRules.requireValidNewStart(transferredAt, latest?.endedAt)
         }
         return insertAssignmentInternal(newAssignment)
     }
@@ -616,9 +616,8 @@ abstract class ChwDao {
         require(assignment.endedAt == null) { "A new assignment must be active" }
         check(getActiveAssignment(assignment.workerId) == null) { "Worker already has an active assignment; use transferWorker" }
         val latest = getLatestAssignment(assignment.workerId)
-        require(latest == null || (latest.endedAt != null && assignment.startedAt >= latest.endedAt)) {
-            "New assignment cannot overlap or precede the worker's previous assignment"
-        }
+        check(latest == null || latest.endedAt != null) { "Worker has an open assignment that cannot be started over" }
+        AssignmentTimelineRules.requireValidNewStart(assignment.startedAt, latest?.endedAt)
         return insertAssignmentInternal(assignment)
     }
     @Transaction
@@ -626,13 +625,12 @@ abstract class ChwDao {
         require(movedAt >= 0) { "Team change time cannot be negative" }
         val current = getPrimaryMembership(workerId)
         if (current != null) {
-            require(movedAt >= current.startedAt) { "Team change time cannot precede current membership" }
+            AssignmentTimelineRules.requireValidTransfer(current.startedAt, movedAt)
             check(closeMembership(current.id, movedAt) == 1) { "Previous team membership changed" }
         } else {
             val latest = getLatestMembership(workerId)
-            require(latest == null || (latest.endedAt != null && movedAt >= latest.endedAt)) {
-                "New team membership cannot overlap or precede the worker's previous membership"
-            }
+            check(latest == null || latest.endedAt != null) { "Worker has an open team membership that cannot be replaced" }
+            AssignmentTimelineRules.requireValidNewStart(movedAt, latest?.endedAt)
         }
         return insertMembershipInternal(TeamMembershipEntity(workerId = workerId, teamId = newTeamId, startedAt = movedAt))
     }

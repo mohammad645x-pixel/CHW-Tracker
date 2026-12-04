@@ -1,0 +1,155 @@
+# CHW Tracker — Product & Workflow Specification
+
+Status: Baseline requirements captured from the project owner.  
+Purpose: Authoritative implementation reference. This document records agreed behavior; unresolved items are explicitly marked and must not be guessed.
+
+## 1. Product boundaries
+- Android application for one site manager/operator. No worker accounts, logins, or worker-side status updates.
+- The operator controls worker records, attendance, teams, assignments, work states, priorities, readiness, and consultant handovers.
+- Preserve historical records. Moving a worker or team must never silently complete or erase prior work.
+- Reports exported as PDF must always be in English, regardless of the app UI language.
+- Do not seed production data with invented workers, apartment numbers, or progress.
+
+## 2. Site structure
+
+### Service Area
+- Ground Floor
+- Podium 01
+- Podium 02
+- Each area contains Parts 01–15; each Part is a Zone.
+
+### Residential Area
+- 6 towers, 13 floors per tower.
+- Floors 1 and 2 contain Townhouses.
+- Floors 3–13 contain Apartments.
+- Unit counts and unit identifiers vary by tower and floor.
+- The operator configures each tower independently and enters actual unit identifiers exactly as shown on project drawings; numbering need not be sequential.
+- Do not assume equal apartment counts or identical layouts between towers/floors.
+
+### Unit FCU configuration
+- Apartments use a fixed selectable room list; only applicable rooms are selected:
+  - Living
+  - MBR
+  - BR02
+  - BR03
+  - MR
+- Each selected room represents its own FCU tracking item.
+- Townhouse FCUs are entered manually: room name is free text and the operator can add the required number of FCUs.
+- Entire-unit copy is available for Apartments and Townhouses. Copy configuration (room/FCU setup and applicable planning configuration) into an independent unit. Do not copy execution history, consultant handovers, worker assignments, or completion records.
+
+## 3. Workforce and teams
+- Approximately 40 workers are managed by the operator; the system must support the actual roster rather than hard-code 40.
+- Worker record includes full name, unique stable Worker ID, job title, primary team, current assignment/status, and historical task/movement records.
+- Job titles: Foreman, Charge Hand, Pipe Fitter, Helper. These are administrative labels only; they do not imply fixed technical specialization or app permissions. Any worker may be assigned different work.
+- Each worker belongs to one primary team at a time.
+- Teams can be edited: add/remove/move workers and change team composition.
+- Temporary work groups can contain any number of selected workers, including one. Grouping does not alter primary team membership.
+- A temporary work group is assigned to a specific location, work type, and work stage.
+- No group leader/responsible person field is required.
+- Workers may move between groups during the same day. A transfer ends the previous assignment immediately, records the transfer time and previous/new location and assignment, and preserves the previous task history. A transfer does not mark the previous task complete.
+- Prevent conflicting simultaneous assignments for the same worker.
+
+## 4. Daily planning and attendance
+- The operator prepares the next day's original plan on the previous day.
+- In the morning, the operator records attendance/absence and adjusts the plan to create the actual execution plan.
+- Keep both immutable snapshots: original planned roster/assignments and actual plan after attendance and morning changes.
+- If a worker is absent, leave their planned position vacant and ask the operator to choose manually: select a replacement, edit the group, or proceed with fewer workers. Never auto-select or auto-transfer a replacement.
+- Attendance is a simple present/absent record; no clock-in/out times.
+- Plans can be edited during the day. If a group finishes early, it can be reassigned immediately; record end/start times and retain the previous assignment.
+- At end of day, incomplete work remains In Progress or On Hold according to the operator's decision and appears in remaining work for the next day's planning. The group may stay or be reassigned.
+- Only the operator can mark a stage complete, using an explicit Mark as Completed action. Store the completion timestamp; do not use percentage progress.
+
+## 5. Work types and execution logic
+
+### Pipe Work
+Stages identified:
+1. Support Installation
+2. Pipe Installation
+3. Pipe Painting
+4. Pipe Pressure Test
+5. Consultant inspection / handover of the completed pipe scope
+6. Pipe Insulation
+
+- Pipe handover to the consultant is one handover for the complete pipe scope in a given apartment or Zone; partial handover of a subset is not allowed.
+- Do not infer or hard-code an unconfirmed ordering between insulation and consultant acceptance beyond the explicitly confirmed constraints.
+
+### FCU Work
+- FCU Installation can be carried out independently and in parallel with pipe work.
+- Valve Package Installation requires the pipe to have been inspected and handed over to the consultant.
+- A second pressure test covers the pipe together with its associated Valve Package after package installation.
+- Pipe painting and insulation are tracked in the FCU-related workflow as agreed.
+- Each FCU is tracked independently within its apartment/Townhouse/Zone work control page, not in a long global FCU list.
+- Each FCU has separate consultant handovers for:
+  - FCU installation
+  - Valve Package
+  - Insulation
+- Do not assume all FCU work must wait for all pipe work; preserve parallel execution where allowed.
+
+### Unresolved work-rule items — do not guess
+- Exact scope/unit of the second pressure test after Valve Package installation (per FCU, per associated pipe set, or whole apartment/Zone).
+- Exact detailed stage dependencies for painting/insulation and consultant approval where not explicitly stated above.
+- Whether the same pipe/FCU workflow applies identically to Service Area Zones and residential units; confirm before enforcing a global workflow.
+
+## 6. Location status, readiness, and priority
+- Keep site readiness, priority, and execution status as separate fields.
+- Execution statuses agreed: Not Ready, Ready, In Progress, On Hold, Completed. The exact scope of these statuses (whole location vs work stream vs individual stage) remains to be confirmed before implementation.
+- Priority: High, Medium, Low.
+- Operator sets a numeric execution order and can change it.
+- Operator alone controls readiness and work status.
+
+## 7. Dashboard and operational control
+Dashboard agreed content:
+- Total workers
+- Assigned workers
+- Active tasks
+- Ready locations
+- Worker distribution by location
+- Active teams and temporary work groups
+- In-progress and on-hold tasks
+- Ready locations waiting for workforce allocation
+- Upcoming planned tasks
+- Action Required panel
+- Activity Log
+
+### Apartment Work Control
+A unit page provides an integrated operational view:
+1. Unit execution summary
+2. Pipe System work map/tracker
+3. Independent tracking for each configured FCU
+4. Consultant handover history
+5. Team and worker movement history
+6. Action Required section
+
+Pipe and FCU work can progress in parallel. Do not replace this integrated view with FCU-only cards.
+
+## 8. Action Required
+- Show Action Required on the dashboard and make it accessible inside a unit.
+- Alert cases include: ready location without a team; completed stage requiring next action; consultant handover pending; rejected handover requiring rework; work group short of workers; task on hold or overdue.
+- An alert disappears from the active list automatically when its cause is resolved.
+- Keep alert history with created and resolved timestamps. If the cause recurs later, create a new alert instance.
+- Opening an alert navigates to its relevant location/task.
+
+## 9. Activity Log
+- Dashboard includes Activity Log; each event can be opened for details.
+- Events include team transfer, stage change, absence, consultant approval/rejection, priority change, and other material operator actions.
+- Store event type, location, worker/team where applicable, timestamp, and before/after values where applicable.
+- Log is append-only from the user's perspective; later edits must not erase historical events.
+
+## 10. Reports
+PDF report types agreed:
+- Daily Report: attendance, team allocation, work performed.
+- Worker Report: worker assignment/location history.
+- Team Report: team work and task history.
+- Location Report: tower/floor/unit or Zone status.
+- Consultant Handover Report: accepted, rejected, and pending handovers.
+- PDFs are always English.
+- Export should support date/period and location filters, clear tables, generated date/time, and page numbering.
+- Project logo/header details remain unspecified.
+
+## 11. Implementation safeguards
+- Build in small reviewable increments on the feature branch; do not modify main during feature development.
+- Before changing an existing file, fetch its current content and SHA. Never perform concurrent writes to the same path.
+- No destructive Room migration, database reset, or data deletion without explicit review and migration tests.
+- Add unit tests for assignment conflicts, transfers, daily plan snapshots, completion rules, unit copying, and workflow dependencies.
+- Distinguish confirmed requirements from unresolved decisions in code and documentation.
+- A successful CI build proves compilation/tests only; it does not prove correct device behavior. Device validation remains required.

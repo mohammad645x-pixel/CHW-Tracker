@@ -242,7 +242,7 @@ Implemented on the feature branch:
 - New Project creation is atomic through `ProjectImportRepository` and one Room `@Transaction`; stable `ProjectCode` is stored separately from the project display name.
 - Room migration 2→3 adds the project identity table without deleting or rebuilding existing project data.
 - Existing Project mode now matches by normalized `ProjectCode` and displays a read-only diff with counts for new service levels, Parts, towers, floors, units, FCUs, equipment, and detected equipment moves.
-- Update writes are atomic. Omitted workbook rows are retained, never deleted. Existing unit FCU identities are retained; FCU additions are blocked when that unit already has execution history. Equipment type changes with execution history are blocked.
+- Update writes are atomic. Omitted workbook rows are retained, never deleted. Existing unit FCU identities are retained; FCU additions are blocked when that unit already has execution history. Equipment type changes are blocked once an FCU work workflow has been initialized, preventing an existing workflow from becoming an AHU/FAHU inventory record.
 - Equipment moves require explicit confirmation of the exact previewed move list. The transaction rejects a stale preview if the current move list differs, and records the move in the append-only activity log.
 - A moved service FCU retains its original work-item and stage-history identity. Zone queries resolve it by its current registered zone, so a move does not create a second work item or duplicate progress history; consultant handover actions continue against that same work item.
 - Project update and equipment changes are recorded in activity events.

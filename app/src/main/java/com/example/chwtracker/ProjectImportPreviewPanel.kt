@@ -199,7 +199,8 @@ fun ProjectImportPreviewPanel() {
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text("Update preview · " + diff.existingProjectName + " → " + diff.incomingProjectName, style = MaterialTheme.typography.titleSmall)
-                                    Text("New levels: " + diff.newServiceLevels + " · New Parts: " + diff.newServiceZones + " · New towers: " + diff.newTowers + " · New floors: " + diff.newFloors, style = MaterialTheme.typography.bodySmall)\n                                    Text("New units: " + diff.newUnits + " · New FCUs: " + diff.newUnitFcus + " · New service equipment: " + diff.newServiceEquipment, style = MaterialTheme.typography.bodySmall)
+                                    Text("New levels: " + diff.newServiceLevels + " · New Parts: " + diff.newServiceZones + " · New towers: " + diff.newTowers + " · New floors: " + diff.newFloors, style = MaterialTheme.typography.bodySmall)
+                                    Text("New units: " + diff.newUnits + " · New FCUs: " + diff.newUnitFcus + " · New service equipment: " + diff.newServiceEquipment, style = MaterialTheme.typography.bodySmall)
                                     if (diff.equipmentMoves.isNotEmpty()) {
                                         Text("Equipment location changes:", style = MaterialTheme.typography.labelLarge)
                                         diff.equipmentMoves.forEach { Text("• " + it, style = MaterialTheme.typography.bodySmall) }

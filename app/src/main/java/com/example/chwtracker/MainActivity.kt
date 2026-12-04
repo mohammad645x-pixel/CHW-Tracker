@@ -49,6 +49,7 @@ private val destinations = listOf(
 @Composable
 private fun ChwTrackerApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var pendingLocationId by remember { mutableStateOf<Long?>(null) }
     val context = LocalContext.current
     val dao = remember(context) { ChwDatabaseProvider.get(context).chwDao() }
     MaterialTheme {
@@ -82,9 +83,18 @@ private fun ChwTrackerApp() {
                 item { Spacer(Modifier.height(4.dp)) }
                 item {
                     when (selectedTab) {
-                        0 -> DashboardContent(dao)
-                        1 -> UnitsScreen()
-                        2 -> ServiceAreaScreen()
+                        0 -> DashboardContent(dao) { alert ->
+                            scope.launch {
+                                val locationId = dao.getActionAlertLocationId(alert.relatedType, alert.relatedId)
+                                val location = locationId?.let { dao.getLocation(it) }
+                                if (location != null) {
+                                    pendingLocationId = location.id
+                                    selectedTab = if (location.type == com.example.chwtracker.data.LocationType.ZONE) 2 else 1
+                                }
+                            }
+                        }
+                        1 -> UnitsScreen(initialLocationId = pendingLocationId)
+                        2 -> ServiceAreaScreen(initialLocationId = pendingLocationId)
                         3 -> WorkforceScreen()
                         else -> ModulePlaceholder(destinations[selectedTab])
                     }
@@ -96,7 +106,7 @@ private fun ChwTrackerApp() {
 }
 
 @Composable
-private fun DashboardContent(dao: ChwDao) {
+private fun DashboardContent(dao: ChwDao, onAlertClick: (ActionAlertEntity) -> Unit) {
     var counts by remember { mutableStateOf<DashboardCounts?>(null) }
     var alerts by remember { mutableStateOf<List<ActionAlertEntity>>(emptyList()) }
     var events by remember { mutableStateOf<List<ActivityEventEntity>>(emptyList()) }
@@ -185,7 +195,7 @@ private fun DashboardContent(dao: ChwDao) {
             }
         } else {
             alerts.forEach { alert ->
-                Card(shape = RoundedCornerShape(14.dp)) {
+                Card(onClick = { onAlertClick(alert) }, shape = RoundedCornerShape(14.dp)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(alert.alertType.replace('_', ' '), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)

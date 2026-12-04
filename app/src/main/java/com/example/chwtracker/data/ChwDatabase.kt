@@ -246,6 +246,33 @@ data class HandoverAlertRow(
     val stageKey: String?,
     val locationName: String
 )
+data class TeamMovementHistoryRow(
+    val membershipId: Long,
+    val workerId: Long,
+    val workerName: String,
+    val workerCode: String,
+    val teamName: String,
+    val startedAt: Long,
+    val endedAt: Long?,
+    val previousTeamName: String?
+)
+
+data class AssignmentMovementHistoryRow(
+    val assignmentId: Long,
+    val workerId: Long,
+    val workerName: String,
+    val workerCode: String,
+    val locationName: String,
+    val workType: WorkType,
+    val stageKey: String,
+    val startedAt: Long,
+    val endedAt: Long?,
+    val previousLocationName: String?,
+    val previousWorkType: WorkType?,
+    val previousStageKey: String?,
+    val groupName: String?
+)
+
 data class ActionAlertCandidate(
     val alertType: String,
     val relatedType: String,
@@ -1248,6 +1275,75 @@ abstract class ChwDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) protected abstract suspend fun insertAssignmentInternal(assignment: WorkerAssignmentEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertActivityEvent(event: ActivityEventEntity): Long
     @Query("SELECT * FROM workers WHERE archivedAt IS NULL ORDER BY fullName COLLATE NOCASE") abstract suspend fun getActiveWorkers(): List<WorkerEntity>
+    @Query("""
+        SELECT tm.id AS membershipId, tm.workerId AS workerId,
+               w.fullName AS workerName, w.workerCode AS workerCode,
+               t.name AS teamName, tm.startedAt AS startedAt, tm.endedAt AS endedAt,
+               (
+                   SELECT oldTeam.name
+                   FROM team_memberships previous
+                   INNER JOIN teams oldTeam ON oldTeam.id = previous.teamId
+                   WHERE previous.workerId = tm.workerId
+                     AND previous.endedAt IS NOT NULL
+                     AND previous.endedAt <= tm.startedAt
+                     AND previous.id != tm.id
+                   ORDER BY previous.startedAt DESC, previous.id DESC
+                   LIMIT 1
+               ) AS previousTeamName
+        FROM team_memberships tm
+        INNER JOIN workers w ON w.id = tm.workerId
+        INNER JOIN teams t ON t.id = tm.teamId
+        ORDER BY tm.startedAt DESC, tm.id DESC
+        LIMIT :limit
+    """)
+    abstract suspend fun getTeamMovementHistory(limit: Int = 30): List<TeamMovementHistoryRow>
+
+    @Query("""
+        SELECT wa.id AS assignmentId, wa.workerId AS workerId,
+               w.fullName AS workerName, w.workerCode AS workerCode,
+               l.displayName AS locationName, wa.workType AS workType,
+               wa.stageKey AS stageKey, wa.startedAt AS startedAt, wa.endedAt AS endedAt,
+               (
+                   SELECT oldLocation.displayName
+                   FROM worker_assignments previous
+                   INNER JOIN locations oldLocation ON oldLocation.id = previous.locationId
+                   WHERE previous.workerId = wa.workerId
+                     AND previous.endedAt IS NOT NULL
+                     AND previous.endedAt <= wa.startedAt
+                     AND previous.id != wa.id
+                   ORDER BY previous.startedAt DESC, previous.id DESC
+                   LIMIT 1
+               ) AS previousLocationName,
+               (
+                   SELECT previous.workType
+                   FROM worker_assignments previous
+                   WHERE previous.workerId = wa.workerId
+                     AND previous.endedAt IS NOT NULL
+                     AND previous.endedAt <= wa.startedAt
+                     AND previous.id != wa.id
+                   ORDER BY previous.startedAt DESC, previous.id DESC
+                   LIMIT 1
+               ) AS previousWorkType,
+               (
+                   SELECT previous.stageKey
+                   FROM worker_assignments previous
+                   WHERE previous.workerId = wa.workerId
+                     AND previous.endedAt IS NOT NULL
+                     AND previous.endedAt <= wa.startedAt
+                     AND previous.id != wa.id
+                   ORDER BY previous.startedAt DESC, previous.id DESC
+                   LIMIT 1
+               ) AS previousStageKey,
+               wg.name AS groupName
+        FROM worker_assignments wa
+        INNER JOIN workers w ON w.id = wa.workerId
+        INNER JOIN locations l ON l.id = wa.locationId
+        LEFT JOIN work_groups wg ON wg.id = wa.workGroupId
+        ORDER BY wa.startedAt DESC, wa.id DESC
+        LIMIT :limit
+    """)
+    abstract suspend fun getAssignmentMovementHistory(limit: Int = 30): List<AssignmentMovementHistoryRow>
+
     @Query("SELECT * FROM worker_assignments WHERE workerId = :workerId AND endedAt IS NULL LIMIT 1") abstract suspend fun getActiveAssignment(workerId: Long): WorkerAssignmentEntity?
     @Query("SELECT * FROM worker_assignments WHERE workerId = :workerId ORDER BY startedAt DESC, id DESC LIMIT 1") abstract suspend fun getLatestAssignment(workerId: Long): WorkerAssignmentEntity?
     @Query("SELECT * FROM team_memberships WHERE workerId = :workerId AND endedAt IS NULL LIMIT 1") abstract suspend fun getPrimaryMembership(workerId: Long): TeamMembershipEntity?

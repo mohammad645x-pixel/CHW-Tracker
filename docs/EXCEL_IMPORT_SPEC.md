@@ -232,9 +232,23 @@ Implemented on the feature branch:
 - New Project import writes the project identity, Service Area and Residential Area, service levels/zones, towers/floors, actual unit codes, selected room/FCU configurations, and named service equipment atomically. An import activity event is recorded in the same transaction.
 - The preview exposes an explicit **Import New Project** action only after validation passes. Database writes run off the main thread. Transaction failures roll back the complete import.
 
-Still not implemented:
-- Existing-project Update mode, including the full before/after diff, stable matching, FCU history guards, and confirmed equipment-move handling.
-- Downloadable blank template and example workbook.
-- Dedicated automated Room transaction tests for import rollback and update-history protections.
+Implemented on the feature branch:
+- Bounded XLSX package reader using ZIP + hardened SAX XML parsing, without adding a third-party spreadsheet runtime to the APK.
+- Rejects unsafe ZIP paths, duplicate entries, macro binaries, external-link packages, unsupported worksheet sets, formulas in required values, unsupported headers, and data outside documented columns.
+- Resource limits cover ZIP entries, expanded package size, per-entry size, worksheet rows/cells, shared strings, and cell text length.
+- Preserves text identifiers such as UnitCode values with leading zeros and rejects numeric-typed identifiers where Excel may have discarded formatting.
+- Maps all nine documented sheets into `ProjectImportDraft`, then runs the pure `ProjectImportValidator`.
+- Android Storage Access Framework picker, row-level validation preview, and IO-dispatcher parsing.
+- New Project creation is atomic through `ProjectImportRepository` and one Room `@Transaction`; stable `ProjectCode` is stored separately from the project display name.
+- Room migration 2→3 adds the project identity table without deleting or rebuilding existing project data.
+- Existing Project mode now matches by normalized `ProjectCode` and displays a read-only diff with counts for new service levels, Parts, towers, floors, units, FCUs, equipment, and detected equipment moves.
+- Update writes are atomic. Omitted workbook rows are retained, never deleted. Existing unit FCU identities are retained; FCU additions are blocked when that unit already has execution history. Equipment type changes with execution history are blocked.
+- Equipment moves require explicit confirmation of the exact previewed move list. The transaction rejects a stale preview if the current move list differs, and records the move in the append-only activity log.
+- Project update and equipment changes are recorded in activity events.
 
-The Excel workflow is therefore **partially implemented**: validated New Project creation is wired, but Update Project and downloadable templates remain outstanding. Do not present the complete Excel workflow as finished.
+Still not implemented:
+- Downloadable blank template and example workbook.
+- Dedicated automated Room transaction tests for import rollback, stale-preview rejection, and history guards.
+- On-device testing with a real workbook and populated project data.
+
+The Excel import/update workflow is now **implemented at the application/database level but still requires the dedicated transaction tests and real-device validation**. Do not claim those tests or device checks have passed until they are run.

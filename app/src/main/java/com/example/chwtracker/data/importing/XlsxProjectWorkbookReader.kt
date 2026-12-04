@@ -126,8 +126,14 @@ class XlsxProjectWorkbookReader(
         val missing = allowed.filter { it !in columns && it !in optionalHeaders }
         if (missing.isNotEmpty()) throw XlsxImportException(sheet + " row 1: missing header(s): " + missing.joinToString())
         return table.dataRows().map { rowNumber ->
+            val rawCells = table.rows[rowNumber].orEmpty()
+            val knownColumns = columns.values.toSet()
+            val unexpected = rawCells.filter { (column, cell) -> column !in knownColumns && (cell.value.isNotBlank() || cell.formula) }
+            if (unexpected.isNotEmpty()) {
+                throw XlsxImportException(sheet + " row " + rowNumber + ": data exists outside the documented columns.")
+            }
             val values = columns.mapNotNull { (name, column) ->
-                table.rows[rowNumber]?.get(column)?.let { name to it }
+                rawCells[column]?.let { name to it }
             }.toMap()
             Row(rowNumber, values)
         }
@@ -167,13 +173,19 @@ class XlsxProjectWorkbookReader(
 
     private fun readInstructions(table: Table): Int {
         val header = table.rows[1].orEmpty()
+        if (header.values.any { it.formula }) throw XlsxImportException("Instructions row 1: formulas are not allowed.")
         val values = linkedMapOf<String, String>()
         val keyColumn = header.entries.firstOrNull { it.value.value.trim() == "Key" }?.key
         val valueColumn = header.entries.firstOrNull { it.value.value.trim() == "Value" }?.key
         if (keyColumn != null && valueColumn != null) {
             table.dataRows().forEach { row ->
-                val key = table.rows[row]?.get(keyColumn)?.value?.trim().orEmpty()
-                val value = table.rows[row]?.get(valueColumn)?.value?.trim().orEmpty()
+                val keyCell = table.rows[row]?.get(keyColumn)
+                val valueCell = table.rows[row]?.get(valueColumn)
+                if (keyCell?.formula == true || valueCell?.formula == true) {
+                    throw XlsxImportException("Instructions row " + row + ": formulas are not allowed.")
+                }
+                val key = keyCell?.value?.trim().orEmpty()
+                val value = valueCell?.value?.trim().orEmpty()
                 if (key.isNotBlank()) values[key] = value
             }
         } else {

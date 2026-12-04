@@ -17,6 +17,9 @@ import androidx.room.TypeConverters
 import androidx.room.Update
 import com.example.chwtracker.domain.AssignmentTimelineRules
 import com.example.chwtracker.domain.ServiceEquipmentRules
+import com.example.chwtracker.data.importing.ImportedEquipmentType
+import com.example.chwtracker.data.importing.ImportedUnitType
+import com.example.chwtracker.data.importing.ProjectImportDraft
 
 /** Persisted domain values. Keep these stable; changing a stored name requires a migration. */
 enum class AreaType { SERVICE, RESIDENTIAL }
@@ -65,6 +68,16 @@ data class ProjectEntity(
     val name: String,
     val createdAt: Long,
     val archivedAt: Long? = null
+)
+
+@Entity(tableName = "project_import_identities", foreignKeys = [ForeignKey(entity = ProjectEntity::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.RESTRICT)], indices = [Index(value = ["projectId"], unique = true), Index(value = ["normalizedProjectCode"], unique = true)])
+data class ProjectImportIdentityEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val projectCode: String,
+    val normalizedProjectCode: String,
+    val description: String = "",
+    val createdAt: Long
 )
 
 @Entity(tableName = "site_areas", foreignKeys = [ForeignKey(entity = ProjectEntity::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("projectId")])
@@ -241,6 +254,118 @@ abstract class ChwDao {
     }
     @Insert(onConflict = OnConflictStrategy.ABORT)
     protected abstract suspend fun insertProjectInternal(project: ProjectEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertProjectImportIdentityInternal(identity: ProjectImportIdentityEntity): Long
+
+    @Query("SELECT * FROM project_import_identities WHERE normalizedProjectCode = :normalizedCode LIMIT 1")
+    abstract suspend fun getProjectImportIdentityByCode(normalizedCode: String): ProjectImportIdentityEntity?
+
+    @Query("SELECT * FROM project_import_identities WHERE projectId = :projectId LIMIT 1")
+    abstract suspend fun getProjectImportIdentity(projectId: Long): ProjectImportIdentityEntity?
+
+    /**
+     * Creates a validated workbook as one atomic project transaction. No operational
+     * records (workers, assignments, progress or handovers) are fabricated.
+     */
+    @Transaction
+    open suspend fun importNewProject(draft: ProjectImportDraft, importedAt: Long): Long {
+        require(importedAt >= 0) { "Import timestamp cannot be negative" }
+        require(draft.templateVersion == 1) { "Unsupported workbook template version" }
+        val projectCode = draft.projectCode.trim()
+        val normalizedProjectCode = projectCode.lowercase(java.util.Locale.ROOT)
+        require(projectCode.isNotEmpty() && draft.projectName.isNotBlank()) { "Project code and name are required" }
+        check(getProjectImportIdentityByCode(normalizedProjectCode) == null) { "ProjectCode already exists in CHW Tracker" }
+
+        val projectId = insertProjectInternal(ProjectEntity(name = draft.projectName.trim(), createdAt = importedAt))
+        insertProjectImportIdentityInternal(
+            ProjectImportIdentityEntity(
+                projectId = projectId,
+                projectCode = projectCode,
+                normalizedProjectCode = normalizedProjectCode,
+                description = draft.description.orEmpty().trim(),
+                createdAt = importedAt
+            )
+        )
+
+        val serviceAreaId = insertSiteAreaInternal(SiteAreaEntity(projectId = projectId, name = "Service Area", type = AreaType.SERVICE))
+        val residentialAreaId = insertSiteAreaInternal(SiteAreaEntity(projectId = projectId, name = "Residential Area", type = AreaType.RESIDENTIAL))
+        val serviceLevelIds = mutableMapOf<String, Long>()
+        val zoneIds = mutableMapOf<Pair<String, String>, Long>()
+        draft.serviceLevels.forEach { level ->
+            val levelKey = level.code.trim().lowercase(java.util.Locale.ROOT)
+            val levelId = insertLocationInternal(
+                LocationEntity(siteAreaId = serviceAreaId, type = LocationType.SERVICE_LEVEL, code = level.code.trim(), displayName = level.name.trim(), createdAt = importedAt)
+            )
+            serviceLevelIds[levelKey] = levelId
+        }
+        draft.serviceZones.forEach { zone ->
+            val levelKey = zone.serviceLevelCode.trim().lowercase(java.util.Locale.ROOT)
+            val parentId = checkNotNull(serviceLevelIds[levelKey]) { "Unknown service level: ${zone.serviceLevelCode}" }
+            val zoneId = insertLocationInternal(
+                LocationEntity(siteAreaId = serviceAreaId, parentLocationId = parentId, type = LocationType.ZONE, code = zone.zoneCode.trim(), displayName = zone.name.trim(), createdAt = importedAt)
+            )
+            zoneIds[levelKey to zone.zoneCode.trim().lowercase(java.util.Locale.ROOT)] = zoneId
+        }
+
+        val towerIds = mutableMapOf<String, Long>()
+        draft.towers.forEach { tower ->
+            val key = tower.code.trim().lowercase(java.util.Locale.ROOT)
+            towerIds[key] = insertLocationInternal(
+                LocationEntity(siteAreaId = residentialAreaId, type = LocationType.TOWER, code = tower.code.trim(), displayName = tower.name.trim(), createdAt = importedAt)
+            )
+        }
+        val floorIds = mutableMapOf<Pair<String, Int>, Long>()
+        draft.floors.forEach { floor ->
+            val towerKey = floor.towerCode.trim().lowercase(java.util.Locale.ROOT)
+            val parentId = checkNotNull(towerIds[towerKey]) { "Unknown tower: ${floor.towerCode}" }
+            floorIds[towerKey to floor.floorNumber] = insertLocationInternal(
+                LocationEntity(siteAreaId = residentialAreaId, parentLocationId = parentId, type = LocationType.FLOOR, code = "F%02d".format(floor.floorNumber), displayName = floor.name?.takeIf { it.isNotBlank() }?.trim() ?: "Floor ${floor.floorNumber}", createdAt = importedAt)
+            )
+        }
+
+        val fcuRowsByUnit = draft.unitFcus.groupBy {
+            Triple(it.towerCode.trim().lowercase(java.util.Locale.ROOT), it.floorNumber, it.unitCode.trim().lowercase(java.util.Locale.ROOT))
+        }
+        draft.units.forEach { unit ->
+            val towerKey = unit.towerCode.trim().lowercase(java.util.Locale.ROOT)
+            val floorId = checkNotNull(floorIds[towerKey to unit.floorNumber]) { "Unknown floor for unit ${unit.unitCode}" }
+            val importedType = unit.unitType
+            val unitType = if (importedType == ImportedUnitType.APARTMENT) UnitType.APARTMENT else UnitType.TOWNHOUSE
+            val locationId = insertLocationInternal(
+                LocationEntity(siteAreaId = residentialAreaId, parentLocationId = floorId, type = if (unitType == UnitType.APARTMENT) LocationType.APARTMENT else LocationType.TOWNHOUSE, code = unit.unitCode.trim(), displayName = unit.unitCode.trim(), createdAt = importedAt)
+            )
+            val unitId = insertUnitConfiguration(
+                UnitConfigurationEntity(locationId = locationId, unitType = unitType, createdAt = importedAt)
+            )
+            val rows = fcuRowsByUnit[Triple(towerKey, unit.floorNumber, unit.unitCode.trim().lowercase(java.util.Locale.ROOT))].orEmpty()
+            rows.forEach { row ->
+                val roomId = insertUnitRoom(
+                    UnitRoomEntity(unitId = unitId, roomKey = row.roomKey.trim(), displayName = row.roomName.trim(), isCustomName = unitType == UnitType.TOWNHOUSE)
+                )
+                insertUnitFcu(UnitFcuEntity(unitId = unitId, roomId = roomId, label = row.fcuLabel?.takeIf { it.isNotBlank() }?.trim() ?: "${row.roomName.trim()} FCU"))
+            }
+        }
+
+        draft.serviceEquipment.forEach { equipment ->
+            val levelKey = equipment.serviceLevelCode.trim().lowercase(java.util.Locale.ROOT)
+            val zoneKey = equipment.zoneCode.trim().lowercase(java.util.Locale.ROOT)
+            val zoneId = checkNotNull(zoneIds[levelKey to zoneKey]) { "Unknown equipment zone: ${equipment.zoneCode}" }
+            val normalized = ServiceEquipmentRules.normalizeName(equipment.equipmentName)
+            val type = when (equipment.equipmentType) {
+                ImportedEquipmentType.FCU -> ServiceEquipmentType.FCU
+                ImportedEquipmentType.FAHU -> ServiceEquipmentType.FAHU
+                ImportedEquipmentType.AHU -> ServiceEquipmentType.AHU
+            }
+            insertServiceEquipmentInternal(
+                ServiceEquipmentEntity(projectId = projectId, equipmentName = normalized.displayName, normalizedName = normalized.normalizedName, equipmentType = type, zoneLocationId = zoneId, description = equipment.description.orEmpty().trim(), createdAt = importedAt)
+            )
+        }
+        insertActivityEvent(
+            ActivityEventEntity(eventType = "PROJECT_IMPORTED", occurredAt = importedAt, relatedType = "PROJECT", relatedId = projectId, afterJson = """{"projectCode":"${projectCode}","templateVersion":${draft.templateVersion},"units":${draft.units.size},"unitFcus":${draft.unitFcus.size},"serviceEquipment":${draft.serviceEquipment.size}}""", note = "Project created from validated XLSX workbook")
+        )
+        return projectId
+    }
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     protected abstract suspend fun insertSiteAreaInternal(area: SiteAreaEntity): Long
@@ -707,8 +832,8 @@ abstract class ChwDao {
 }
 
 @Database(
-    entities = [ProjectEntity::class, SiteAreaEntity::class, LocationEntity::class, UnitConfigurationEntity::class, UnitRoomEntity::class, UnitFcuEntity::class, WorkerEntity::class, TeamEntity::class, TeamMembershipEntity::class, WorkGroupEntity::class, WorkGroupMemberEntity::class, AttendanceEntity::class, DailyPlanEntity::class, PlannedAssignmentEntity::class, PlannedAssignmentWorkerEntity::class, WorkerAssignmentEntity::class, ServiceEquipmentEntity::class, WorkItemEntity::class, WorkStageExecutionEntity::class, LocationControlEntity::class, ConsultantHandoverEntity::class, ActionAlertEntity::class, ActivityEventEntity::class],
-    version = 2,
+    entities = [ProjectEntity::class, ProjectImportIdentityEntity::class, SiteAreaEntity::class, LocationEntity::class, UnitConfigurationEntity::class, UnitRoomEntity::class, UnitFcuEntity::class, WorkerEntity::class, TeamEntity::class, TeamMembershipEntity::class, WorkGroupEntity::class, WorkGroupMemberEntity::class, AttendanceEntity::class, DailyPlanEntity::class, PlannedAssignmentEntity::class, PlannedAssignmentWorkerEntity::class, WorkerAssignmentEntity::class, ServiceEquipmentEntity::class, WorkItemEntity::class, WorkStageExecutionEntity::class, LocationControlEntity::class, ConsultantHandoverEntity::class, ActionAlertEntity::class, ActivityEventEntity::class],
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(ChwConverters::class)

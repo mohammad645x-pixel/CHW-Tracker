@@ -1,5 +1,7 @@
 package com.example.chwtracker
 
+import com.example.chwtracker.ui.WorkforceScreen
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -29,7 +31,7 @@ private val destinations = listOf(
     AppDestination("Dashboard", Icons.Default.Dashboard, "Project overview and progress"),
     AppDestination("Units", Icons.Default.Domain, "Residential apartments and townhouses"),
     AppDestination("Service", Icons.Default.Build, "Service equipment and Part/Zone tracking"),
-    AppDestination("Attendance", Icons.Default.CalendarMonth, "Daily workforce attendance"),
+    AppDestination("Workforce", Icons.Default.Groups, "Workers, teams and daily attendance"),
     AppDestination("Floors", Icons.Default.Assignment, "Floor and apartment matrix"),
     AppDestination("Reports", Icons.Default.PictureAsPdf, "PDF report preparation")
 )
@@ -72,6 +74,7 @@ private fun ChwTrackerApp() {
                         0 -> DashboardContent()
                         1 -> UnitsScreen()
                         2 -> ServiceAreaScreen()
+                        3 -> WorkforceScreen()
                         else -> ModulePlaceholder(destinations[selectedTab])
                     }
                 }

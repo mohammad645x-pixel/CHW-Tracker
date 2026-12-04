@@ -1,0 +1,312 @@
+package com.example.chwtracker
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.example.chwtracker.data.AreaType
+import com.example.chwtracker.data.ChwDatabaseProvider
+import com.example.chwtracker.data.LocationEntity
+import com.example.chwtracker.data.LocationType
+import com.example.chwtracker.data.SiteStructureRepository
+import com.example.chwtracker.data.UnitConfigurationRepository
+import com.example.chwtracker.data.UnitType
+import kotlinx.coroutines.launch
+
+@Composable
+fun UnitsScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val dao = remember { ChwDatabaseProvider.get(context).chwDao() }
+    val siteRepository = remember(dao) { SiteStructureRepository(dao) }
+    val unitRepository = remember(dao) { UnitConfigurationRepository(dao) }
+
+    var projectName by remember { mutableStateOf("") }
+    var projectId by remember { mutableStateOf<Long?>(null) }
+    var residentialAreaId by remember { mutableStateOf<Long?>(null) }
+    var towers by remember { mutableStateOf(emptyList<LocationEntity>()) }
+    var selectedTower by remember { mutableStateOf<LocationEntity?>(null) }
+    var floors by remember { mutableStateOf(emptyList<LocationEntity>()) }
+    var selectedFloor by remember { mutableStateOf<LocationEntity?>(null) }
+    var units by remember { mutableStateOf(emptyList<LocationEntity>()) }
+    var selectedUnit by remember { mutableStateOf<LocationEntity?>(null) }
+    var unitRooms by remember { mutableStateOf(emptyList<String>()) }
+    var unitConfigured by remember { mutableStateOf(false) }
+    var unitCode by remember { mutableStateOf("") }
+    var townhouseRoomName by remember { mutableStateOf("") }
+    val townhouseRooms = remember { mutableStateListOf<String>() }
+    val apartmentRooms = listOf("Living", "MBR", "BR02", "BR03", "MR")
+    val selectedApartmentRooms = remember { mutableStateListOf<String>() }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    fun showError(error: Throwable) {
+        message = error.message ?: "Operation failed. Please try again."
+    }
+
+    fun loadProject(id: Long) {
+        scope.launch {
+            busy = true
+            try {
+                val areas = siteRepository.getAreas(id)
+                val residential = areas.firstOrNull { it.type == AreaType.RESIDENTIAL }
+                    ?: error("Residential Area was not found")
+                projectId = id
+                residentialAreaId = residential.id
+                towers = siteRepository.getAreaRoots(residential.id)
+                selectedTower = null
+                selectedFloor = null
+                selectedUnit = null
+                message = "Project structure loaded."
+            } catch (error: Throwable) {
+                showError(error)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Text("Site & Unit Setup", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "Create the confirmed tower/floor structure, then enter unit identifiers exactly as shown on the drawings.",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        OutlinedTextField(
+            value = projectName,
+            onValueChange = { projectName = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Project name") },
+            singleLine = true
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = !busy && projectName.isNotBlank(), onClick = {
+                scope.launch {
+                    busy = true
+                    try {
+                        val id = siteRepository.createProject(projectName, System.currentTimeMillis())
+                        loadProject(id)
+                        message = "Project and site structure created."
+                    } catch (error: Throwable) {
+                        showError(error)
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text("Create project") }
+            Button(enabled = !busy && projectName.isNotBlank(), onClick = {
+                scope.launch {
+                    busy = true
+                    try {
+                        val project = siteRepository.getProjectByName(projectName)
+                            ?: error("Project not found. Check the name or create it first.")
+                        loadProject(project.id)
+                    } catch (error: Throwable) {
+                        showError(error)
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text("Open project") }
+        }
+        if (message.isNotBlank()) {
+            Text(message, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+        }
+        if (projectId != null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Residential Area", style = MaterialTheme.typography.titleMedium)
+                    Text("6 towers · 13 floors per tower · actual unit counts entered manually")
+                    towers.forEach { tower ->
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        selectedTower = tower
+                                        floors = siteRepository.getChildren(tower.id)
+                                        selectedFloor = null
+                                        selectedUnit = null
+                                        units = emptyList()
+                                    } catch (error: Throwable) { showError(error) }
+                                }
+                            }
+                        ) { Text(tower.displayName) }
+                    }
+                }
+            }
+        }
+        if (selectedTower != null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(selectedTower!!.displayName, style = MaterialTheme.typography.titleMedium)
+                    floors.forEach { floor ->
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        selectedFloor = floor
+                                        units = siteRepository.getChildren(floor.id)
+                                        selectedUnit = null
+                                    } catch (error: Throwable) { showError(error) }
+                                }
+                            }
+                        ) {
+                            val kind = if ((floor.code.removePrefix("F").toIntOrNull() ?: 99) <= 2) "Townhouses" else "Apartments"
+                            Text("${floor.displayName} · $kind")
+                        }
+                    }
+                }
+            }
+        }
+        if (selectedFloor != null) {
+            val floorNumber = selectedFloor!!.code.removePrefix("F").toIntOrNull() ?: 99
+            val unitType = if (floorNumber <= 2) UnitType.TOWNHOUSE else UnitType.APARTMENT
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${selectedTower!!.displayName} · ${selectedFloor!!.displayName}", style = MaterialTheme.typography.titleMedium)
+                    Text(if (unitType == UnitType.TOWNHOUSE) "Townhouse units" else "Apartment units")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = unitCode,
+                            onValueChange = { unitCode = it },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Drawing unit ID") },
+                            singleLine = true
+                        )
+                        Button(enabled = !busy && unitCode.isNotBlank(), onClick = {
+                            scope.launch {
+                                busy = true
+                                try {
+                                    siteRepository.addUnit(selectedFloor!!.id, unitType, unitCode, System.currentTimeMillis())
+                                    units = siteRepository.getChildren(selectedFloor!!.id)
+                                    unitCode = ""
+                                    message = "Unit added."
+                                } catch (error: Throwable) { showError(error) }
+                                finally { busy = false }
+                            }
+                        }) { Text("Add") }
+                    }
+                    if (units.isEmpty()) Text("No units entered on this floor yet.")
+                    units.forEach { unit ->
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        selectedUnit = unit
+                                        val config = dao.getUnitConfiguration(unit.id)
+                                        unitConfigured = config != null
+                                        unitRooms = if (config == null) emptyList() else
+                                            dao.getUnitRooms(config.id).map { it.displayName }
+                                        selectedApartmentRooms.clear()
+                                        townhouseRooms.clear()
+                                        townhouseRoomName = ""
+                                        message = "Selected ${unit.displayName}"
+                                    } catch (error: Throwable) { showError(error) }
+                                }
+                            }
+                        ) { Text(unit.displayName + if (selectedUnit?.id == unit.id) " · Selected" else "") }
+                    }
+                }
+            }
+        }
+        if (selectedUnit != null) {
+            val isApartment = selectedUnit!!.type == LocationType.APARTMENT
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("FCU setup · ${selectedUnit!!.displayName}", style = MaterialTheme.typography.titleMedium)
+                    if (unitConfigured) {
+                        Text("Configuration saved")
+                        unitRooms.forEach { room -> Text("• $room FCU") }
+                    } else if (isApartment) {
+                        Text("Select only the rooms present in this apartment.")
+                        apartmentRooms.forEach { room ->
+                            Row {
+                                Checkbox(
+                                    checked = selectedApartmentRooms.contains(room),
+                                    onCheckedChange = { checked ->
+                                        if (checked) selectedApartmentRooms.add(room) else selectedApartmentRooms.remove(room)
+                                    }
+                                )
+                                Text(room, modifier = Modifier.padding(top = 12.dp))
+                            }
+                        }
+                        Button(enabled = !busy && selectedApartmentRooms.isNotEmpty(), onClick = {
+                            scope.launch {
+                                busy = true
+                                try {
+                                    unitRepository.createUnit(
+                                        locationId = selectedUnit!!.id,
+                                        unitType = UnitType.APARTMENT,
+                                        selectedApartmentRooms = selectedApartmentRooms.toList(),
+                                        createdAt = System.currentTimeMillis()
+                                    )
+                                    unitConfigured = true
+                                    unitRooms = selectedApartmentRooms.toList()
+                                    message = "Apartment FCU configuration saved."
+                                } catch (error: Throwable) { showError(error) }
+                                finally { busy = false }
+                            }
+                        }) { Text("Save FCU setup") }
+                    } else {
+                        Text("Add the required FCUs using the actual room names.")
+                        OutlinedTextField(
+                            value = townhouseRoomName,
+                            onValueChange = { townhouseRoomName = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Room name") },
+                            singleLine = true
+                        )
+                        Button(enabled = townhouseRoomName.isNotBlank(), onClick = {
+                            val name = townhouseRoomName.trim()
+                            if (townhouseRooms.none { it.equals(name, ignoreCase = true) }) townhouseRooms.add(name)
+                            townhouseRoomName = ""
+                        }) { Text("Add room") }
+                        townhouseRooms.forEach { Text("• $it") }
+                        Button(enabled = !busy && townhouseRooms.isNotEmpty(), onClick = {
+                            scope.launch {
+                                busy = true
+                                try {
+                                    unitRepository.createUnit(
+                                        locationId = selectedUnit!!.id,
+                                        unitType = UnitType.TOWNHOUSE,
+                                        townhouseRoomNames = townhouseRooms.toList(),
+                                        createdAt = System.currentTimeMillis()
+                                    )
+                                    unitConfigured = true
+                                    unitRooms = townhouseRooms.toList()
+                                    message = "Townhouse FCU configuration saved."
+                                } catch (error: Throwable) { showError(error) }
+                                finally { busy = false }
+                            }
+                        }) { Text("Save FCU setup") }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}

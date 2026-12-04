@@ -48,6 +48,7 @@ import java.time.LocalDate
 private data class WorkforceRow(
     val worker: WorkerEntity,
     val teamName: String,
+    val teamId: Long?,
     val attendance: AttendanceStatus?,
     val isAssigned: Boolean,
     val assignment: com.example.chwtracker.data.WorkerAssignmentEntity?
@@ -64,6 +65,17 @@ fun WorkforceScreen() {
     var transferWorker by remember { mutableStateOf<WorkerEntity?>(null) }
     var targetGroupId by remember { mutableStateOf<Long?>(null) }
     var transferGroupMenu by remember { mutableStateOf(false) }
+    var renamingTeam by remember { mutableStateOf<TeamEntity?>(null) }
+    var renamedTeamName by remember { mutableStateOf("") }
+    var archivingTeam by remember { mutableStateOf<TeamEntity?>(null) }
+    var editingWorker by remember { mutableStateOf<WorkerEntity?>(null) }
+    var editedWorkerName by remember { mutableStateOf("") }
+    var editedWorkerRole by remember { mutableStateOf(WorkerJobTitle.HELPER) }
+    var editRoleMenu by remember { mutableStateOf(false) }
+    var changingTeamWorker by remember { mutableStateOf<WorkerEntity?>(null) }
+    var newPrimaryTeamId by remember { mutableStateOf<Long?>(null) }
+    var changeTeamMenu by remember { mutableStateOf(false) }
+    var archivingWorker by remember { mutableStateOf<WorkerEntity?>(null) }
     var groupToClose by remember { mutableStateOf<WorkGroupEntity?>(null) }
     var selectedTeamId by remember { mutableStateOf<Long?>(null) }
     var teamName by remember { mutableStateOf("") }
@@ -86,7 +98,7 @@ fun WorkforceScreen() {
             workers = dao.getActiveWorkers().map { worker ->
                 val membership = dao.getPrimaryMembership(worker.id)
                 val assignment = dao.getActiveAssignment(worker.id)
-                WorkforceRow(worker, teams.firstOrNull { it.id == membership?.teamId }?.name ?: "No primary team", attendance[worker.id]?.status, assignment != null, assignment)
+                WorkforceRow(worker, teams.firstOrNull { it.id == membership?.teamId }?.name ?: "No primary team", membership?.teamId, attendance[worker.id]?.status, assignment != null, assignment)
             }
             error = null
         } catch (e: Exception) {
@@ -111,7 +123,16 @@ fun WorkforceScreen() {
                         finally { busy = false }
                     }
                 }) { Text("Add Team") }
-                if (teams.isNotEmpty()) Text("Active teams: " + teams.joinToString { it.name }, style = MaterialTheme.typography.bodySmall)
+                if (teams.isNotEmpty()) {
+                    Text("Active teams", style = MaterialTheme.typography.labelLarge)
+                    teams.forEach { team ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text(team.name, modifier = Modifier.weight(1f))
+                            OutlinedButton(enabled = !busy, onClick = { renamingTeam = team; renamedTeamName = team.name }) { Text("Rename") }
+                            TextButton(enabled = !busy, onClick = { archivingTeam = team }) { Text("Archive") }
+                        }
+                    }
+                }
             }
         }
 
@@ -180,6 +201,18 @@ fun WorkforceScreen() {
                     Text(row.worker.fullName, style = MaterialTheme.typography.titleMedium)
                     Text("${row.worker.workerCode} • ${row.worker.jobTitle.name.replace('_', ' ')} • ${row.teamName}", style = MaterialTheme.typography.bodySmall)
                     Text("Attendance: ${row.attendance?.name?.replace('_', ' ') ?: "Not recorded"}", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(enabled = !busy, onClick = {
+                            editingWorker = row.worker
+                            editedWorkerName = row.worker.fullName
+                            editedWorkerRole = row.worker.jobTitle
+                        }) { Text("Edit") }
+                        OutlinedButton(enabled = !busy && teams.any { it.id != row.teamId }, onClick = {
+                            changingTeamWorker = row.worker
+                            newPrimaryTeamId = teams.firstOrNull { it.id != row.teamId }?.id
+                        }) { Text("Change team") }
+                        TextButton(enabled = !busy, onClick = { archivingWorker = row.worker }) { Text("Archive") }
+                    }
                     if (row.isAssigned) {
                         Text("Currently assigned", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
                         row.assignment?.let { assignment ->
@@ -210,6 +243,121 @@ fun WorkforceScreen() {
                     }
                 }
             }
+        }
+
+        renamingTeam?.let { team ->
+            AlertDialog(
+                onDismissRequest = { if (!busy) renamingTeam = null },
+                title = { Text("Rename team") },
+                text = { OutlinedTextField(value = renamedTeamName, onValueChange = { renamedTeamName = it }, label = { Text("Team name") }, singleLine = true) },
+                confirmButton = {
+                    Button(enabled = !busy && renamedTeamName.isNotBlank(), onClick = {
+                        scope.launch {
+                            busy = true
+                            try { dao.renameTeam(team.id, renamedTeamName, System.currentTimeMillis()); renamingTeam = null; reload++ }
+                            catch (e: Exception) { error = e.message ?: "Could not rename team" }
+                            finally { busy = false }
+                        }
+                    }) { Text("Save") }
+                },
+                dismissButton = { TextButton(enabled = !busy, onClick = { renamingTeam = null }) { Text("Cancel") } }
+            )
+        }
+        archivingTeam?.let { team ->
+            AlertDialog(
+                onDismissRequest = { if (!busy) archivingTeam = null },
+                title = { Text("Archive team?") },
+                text = { Text("Archive ${team.name}? Move all workers to another primary team first. Historical records will be preserved.") },
+                confirmButton = {
+                    Button(enabled = !busy, onClick = {
+                        scope.launch {
+                            busy = true
+                            try { dao.archiveTeam(team.id, System.currentTimeMillis()); archivingTeam = null; reload++ }
+                            catch (e: Exception) { error = e.message ?: "Could not archive team" }
+                            finally { busy = false }
+                        }
+                    }) { Text("Archive") }
+                },
+                dismissButton = { TextButton(enabled = !busy, onClick = { archivingTeam = null }) { Text("Cancel") } }
+            )
+        }
+        editingWorker?.let { worker ->
+            AlertDialog(
+                onDismissRequest = { if (!busy) editingWorker = null },
+                title = { Text("Edit worker") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Worker ID: ${worker.workerCode}", style = MaterialTheme.typography.labelMedium)
+                        OutlinedTextField(value = editedWorkerName, onValueChange = { editedWorkerName = it }, label = { Text("Full name") }, singleLine = true)
+                        OutlinedButton(onClick = { editRoleMenu = true }) { Text(editedWorkerRole.name.replace('_', ' ')) }
+                        DropdownMenu(expanded = editRoleMenu, onDismissRequest = { editRoleMenu = false }) {
+                            WorkerJobTitle.entries.forEach { role ->
+                                DropdownMenuItem(text = { Text(role.name.replace('_', ' ')) }, onClick = { editedWorkerRole = role; editRoleMenu = false })
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(enabled = !busy && editedWorkerName.isNotBlank(), onClick = {
+                        scope.launch {
+                            busy = true
+                            try { dao.updateWorkerProfile(worker.id, editedWorkerName, editedWorkerRole, System.currentTimeMillis()); editingWorker = null; reload++ }
+                            catch (e: Exception) { error = e.message ?: "Could not update worker" }
+                            finally { busy = false }
+                        }
+                    }) { Text("Save changes") }
+                },
+                dismissButton = { TextButton(enabled = !busy, onClick = { editingWorker = null }) { Text("Cancel") } }
+            )
+        }
+        changingTeamWorker?.let { worker ->
+            val options = teams.filter { it.id != workers.firstOrNull { row -> row.worker.id == worker.id }?.teamId }
+            AlertDialog(
+                onDismissRequest = { if (!busy) changingTeamWorker = null },
+                title = { Text("Change primary team") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("The worker's current team membership will end at the transfer time.")
+                        OutlinedButton(onClick = { changeTeamMenu = true }, enabled = options.isNotEmpty()) {
+                            Text(options.firstOrNull { it.id == newPrimaryTeamId }?.name ?: "Select team")
+                        }
+                        DropdownMenu(expanded = changeTeamMenu, onDismissRequest = { changeTeamMenu = false }) {
+                            options.forEach { team ->
+                                DropdownMenuItem(text = { Text(team.name) }, onClick = { newPrimaryTeamId = team.id; changeTeamMenu = false })
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(enabled = !busy && newPrimaryTeamId != null, onClick = {
+                        scope.launch {
+                            busy = true
+                            try { dao.moveWorkerToTeamWithEvent(worker.id, checkNotNull(newPrimaryTeamId), System.currentTimeMillis()); changingTeamWorker = null; reload++ }
+                            catch (e: Exception) { error = e.message ?: "Could not change team" }
+                            finally { busy = false }
+                        }
+                    }) { Text("Confirm team change") }
+                },
+                dismissButton = { TextButton(enabled = !busy, onClick = { changingTeamWorker = null }) { Text("Cancel") } }
+            )
+        }
+        archivingWorker?.let { worker ->
+            AlertDialog(
+                onDismissRequest = { if (!busy) archivingWorker = null },
+                title = { Text("Archive worker?") },
+                text = { Text("Archive ${worker.fullName}? Their history will remain. Active assignments and temporary-group membership must be closed first.") },
+                confirmButton = {
+                    Button(enabled = !busy, onClick = {
+                        scope.launch {
+                            busy = true
+                            try { dao.archiveWorker(worker.id, System.currentTimeMillis()); archivingWorker = null; reload++ }
+                            catch (e: Exception) { error = e.message ?: "Could not archive worker" }
+                            finally { busy = false }
+                        }
+                    }) { Text("Archive") }
+                },
+                dismissButton = { TextButton(enabled = !busy, onClick = { archivingWorker = null }) { Text("Cancel") } }
+            )
         }
         groupToClose?.let { group ->
             AlertDialog(

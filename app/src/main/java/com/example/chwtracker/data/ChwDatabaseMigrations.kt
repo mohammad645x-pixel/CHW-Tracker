@@ -1,0 +1,45 @@
+package com.example.chwtracker.data
+
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+/**
+ * Adds service-area equipment without rebuilding or deleting existing work history.
+ * The new nullable work-item reference keeps all existing residential FCU records valid.
+ */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS service_equipment (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                projectId INTEGER NOT NULL,
+                equipmentName TEXT NOT NULL,
+                normalizedName TEXT NOT NULL,
+                equipmentType TEXT NOT NULL,
+                zoneLocationId INTEGER NOT NULL,
+                description TEXT NOT NULL,
+                createdAt INTEGER NOT NULL,
+                archivedAt INTEGER,
+                FOREIGN KEY(projectId) REFERENCES projects(id) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                FOREIGN KEY(zoneLocationId) REFERENCES locations(id) ON UPDATE NO ACTION ON DELETE RESTRICT
+            )
+            """.trimIndent()
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_service_equipment_projectId ON service_equipment(projectId)"
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_service_equipment_zoneLocationId ON service_equipment(zoneLocationId)"
+        )
+        database.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_service_equipment_projectId_normalizedName ON service_equipment(projectId, normalizedName)"
+        )
+        database.execSQL(
+            "ALTER TABLE work_items ADD COLUMN serviceEquipmentId INTEGER REFERENCES service_equipment(id) ON UPDATE NO ACTION ON DELETE RESTRICT"
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_work_items_serviceEquipmentId ON work_items(serviceEquipmentId)"
+        )
+    }
+}

@@ -29,6 +29,7 @@ import com.example.chwtracker.data.importing.ProjectImportRepository
 import com.example.chwtracker.data.importing.ProjectImportValidator
 import com.example.chwtracker.data.importing.ProjectImportUpdatePreview
 import com.example.chwtracker.data.importing.XlsxProjectWorkbookReader
+import com.example.chwtracker.data.importing.XlsxProjectWorkbookTemplateWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,6 +50,30 @@ fun ProjectImportPreviewPanel() {
     var importMode by remember { mutableStateOf("NEW") }
     var updatePreview by remember { mutableStateOf<ProjectImportUpdatePreview?>(null) }
     var confirmMoves by remember { mutableStateOf(false) }
+
+    val templateSaver = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                busy = true
+                errorMessage = ""
+                successMessage = ""
+                try {
+                    withContext(Dispatchers.IO) {
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: error("Could not create the selected template file.")
+                        output.use { XlsxProjectWorkbookTemplateWriter().write(it) }
+                    }
+                    successMessage = "Blank CHW Tracker Excel template saved successfully."
+                } catch (error: Throwable) {
+                    errorMessage = error.message ?: "Could not generate the Excel template."
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -94,6 +119,10 @@ fun ProjectImportPreviewPanel() {
                     picker.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 }
             ) { Text(if (busy) "Reading workbook…" else "Choose .xlsx workbook") }
+            Button(
+                enabled = !busy,
+                onClick = { templateSaver.launch("CHW_Tracker_Project_Template.xlsx") }
+            ) { Text(if (busy) "Working…" else "Download Blank Excel Template") }
 
             if (successMessage.isNotBlank()) {
                 Text(successMessage, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)

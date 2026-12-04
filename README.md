@@ -4,42 +4,47 @@ A recovery and modernization project for the existing Android CHW Tracker app.
 
 ## Current baseline
 
-The only available original artifact at project start is a debug APK (`app-debug (13).apk`). The original Android Studio source project is currently unavailable.
+The only original application artifact available at project start is a debug APK. The original Android Studio source project is not currently available.
 
-Static inspection of the APK confirms:
-- Android application package namespace: `com.example.chwtracker`
-- Kotlin implementation with Jetpack Compose / Material 3 UI
-- Room persistence layer and Kotlin coroutines
-- Main application areas represented in compiled classes: dashboard, daily attendance, floors matrix, quick entry, and PDF export
-- Local photo storage helper
-- Room entities for CHW units, checklist items, daily attendance, floor apartment counts, floor configuration, unit-room configuration, and workers
-- A compiled Room migration named `MIGRATION_1_2`
+Static APK inspection confirmed:
+- Package: com.example.chwtracker
+- Kotlin implementation with Jetpack Compose / Material 3
+- Room persistence and Kotlin coroutines
+- Compiled symbols for dashboard, attendance, floors matrix, quick entry, and PDF export
+- Helpers for local photo storage, CHW code generation, floor capacity, and language preferences
+- Entity names for checklist, CHW units, daily attendance, floor apartment counts, floor configuration, unit-room configuration, and workers
+- A compiled Room migration symbol named MIGRATION_1_2
 
-These findings come from APK structure and compiled symbols. They do **not** prove that every screen or workflow works correctly at runtime.
+These are structural findings only. They do not prove runtime correctness or reveal the complete original schema.
+
+## Work committed so far
+
+- A clean Android application module using Kotlin, Compose, Material 3, and Room runtime dependencies.
+- An initial app shell with Dashboard, Units, Attendance, Floors, and Reports destinations.
+- A recovery-status document that separates confirmed findings from unknown details.
+- A GitHub Actions workflow intended to assemble a debug APK and run unit tests on pushes and pull requests.
+
+The current screen is a navigation/UI scaffold. Metrics are intentionally shown as unavailable; real data operations are not implemented yet.
 
 ## Recovery strategy
 
 1. Preserve the supplied APK as the reference baseline.
-2. Recover as much implementation detail as possible from DEX symbols, resources, manifest metadata, and database schema.
-3. Rebuild a clean, maintainable Android Studio project rather than treating decompiled output as production source.
-4. Reimplement and validate each workflow against the APK and user requirements.
-5. Add automated tests for data, status transitions, migrations, and PDF generation before release.
+2. Recover manifest, resources, DEX metadata, and Room schema details as far as possible.
+3. Rebuild maintainable domain, data, and UI layers without guessing unknown database fields.
+4. Reimplement workflows and validate them against the reference APK and user feedback.
+5. Add unit and migration tests, then verify builds and device behavior.
 
-## Important limitations
+## Data safety
 
-An APK is a compiled application package, not the original Gradle project. It does not reliably restore original source formatting, comments, build scripts, signing configuration, or all developer-authored code. Decompiled output may be incomplete or difficult to maintain.
+No destructive database migration or automatic data deletion is configured. The original APK should remain unchanged as a reference until the rebuilt app passes functional and data-integrity checks.
 
-No runtime test has yet been performed. The original APK should remain unchanged as a reference until a rebuilt version passes functional and data-integrity checks.
+## Build environment
 
-## Planned engineering priorities
+- Android Gradle Plugin: 8.7.3
+- Gradle: 8.9 (configured in GitHub Actions)
+- Kotlin: 2.0.21
+- JDK: 17
+- Compile SDK: 35
+- Minimum SDK: 26
 
-- Establish a documented domain model and database schema.
-- Verify Room schema and migration behavior; never use destructive migration as a shortcut for user data.
-- Reconstruct unit tracking, worker management, attendance, floor capacity/configuration, checklist, photos, and PDF export.
-- Separate UI, domain logic, and persistence.
-- Add Arabic/English localization and responsive layouts after core behavior is stable.
-- Build and test a signed release APK only after debug validation.
-
-## Repository status
-
-This repository currently contains the recovery plan only. Application source code has not yet been reconstructed or committed.
+A successful build has not yet been confirmed. Check the Actions tab for the first CI run.

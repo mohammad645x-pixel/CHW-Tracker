@@ -1,7 +1,5 @@
 package com.example.chwtracker
 
-import com.example.chwtracker.ui.WorkforceScreen
-
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,8 +13,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.chwtracker.data.ActionAlertEntity
+import com.example.chwtracker.data.ActivityEventEntity
+import com.example.chwtracker.data.ChwDao
+import com.example.chwtracker.data.ChwDatabaseProvider
+import com.example.chwtracker.data.DashboardCounts
+import com.example.chwtracker.ui.WorkforceScreen
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,6 +49,8 @@ private val destinations = listOf(
 @Composable
 private fun ChwTrackerApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val dao = remember(context) { ChwDatabaseProvider.get(context).chwDao() }
     MaterialTheme {
         Scaffold(
             topBar = {
@@ -71,7 +82,7 @@ private fun ChwTrackerApp() {
                 item { Spacer(Modifier.height(4.dp)) }
                 item {
                     when (selectedTab) {
-                        0 -> DashboardContent()
+                        0 -> DashboardContent(dao)
                         1 -> UnitsScreen()
                         2 -> ServiceAreaScreen()
                         3 -> WorkforceScreen()
@@ -85,59 +96,142 @@ private fun ChwTrackerApp() {
 }
 
 @Composable
-private fun DashboardContent() {
-    Text("Overview", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(12.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        MetricCard("CHW Units", "—", Modifier.weight(1f))
-        MetricCard("Completed", "—", Modifier.weight(1f))
+private fun DashboardContent(dao: ChwDao) {
+    var counts by remember { mutableStateOf<DashboardCounts?>(null) }
+    var alerts by remember { mutableStateOf<List<ActionAlertEntity>>(emptyList()) }
+    var events by remember { mutableStateOf<List<ActivityEventEntity>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val today = remember { LocalDate.now().toString() }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            error = null
+            try {
+                counts = dao.getDashboardCounts(today)
+                alerts = dao.getOpenActionAlerts(8)
+                events = dao.getRecentActivityEvents(8)
+            } catch (failure: Exception) {
+                error = failure.message ?: "Dashboard data could not be loaded"
+            } finally {
+                loading = false
+            }
+        }
     }
-    Spacer(Modifier.height(10.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        MetricCard("Workers", "—", Modifier.weight(1f))
-        MetricCard("Today", "—", Modifier.weight(1f))
-    }
-    Spacer(Modifier.height(18.dp))
-    Text("Project modules", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(8.dp))
-    destinations.drop(1).forEach { destination ->
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Icon(destination.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column {
-                    Text(destination.title, fontWeight = FontWeight.SemiBold)
-                    Text(destination.description, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    LaunchedEffect(dao, today) { refresh() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Site dashboard", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Live operational summary · $today", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = { refresh() }, enabled = !loading) {
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh dashboard")
+            }
+        }
+
+        if (loading && counts == null) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        error?.let {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                Text(it, Modifier.padding(14.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        }
+
+        counts?.let { data ->
+            Text("Workforce", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DashboardMetric("Total workers", data.totalWorkers.toString(), Modifier.weight(1f))
+                DashboardMetric("Assigned now", data.assignedWorkers.toString(), Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DashboardMetric("Active teams", data.activeTeams.toString(), Modifier.weight(1f))
+                DashboardMetric("Temporary groups", data.activeWorkGroups.toString(), Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DashboardMetric("Present today", data.presentToday.toString(), Modifier.weight(1f))
+                DashboardMetric("Absent today", data.absentToday.toString(), Modifier.weight(1f))
+            }
+
+            Text("Work progress", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DashboardMetric("Residential units", data.totalUnits.toString(), Modifier.weight(1f))
+                DashboardMetric("Ready locations", data.readyLocations.toString(), Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DashboardMetric("In progress", data.inProgressStages.toString(), Modifier.weight(1f))
+                DashboardMetric("On hold", data.onHoldStages.toString(), Modifier.weight(1f))
+            }
+            DashboardMetric("Completed work stages", data.completedStages.toString(), Modifier.fillMaxWidth())
+            Text("Action required · ${data.openAlerts}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        } ?: if (!loading && error == null) {
+            Text("No dashboard summary is available yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else Unit
+
+        if (alerts.isEmpty()) {
+            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.CheckCircleOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("No open action alerts.", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        } else {
+            alerts.forEach { alert ->
+                Card(shape = RoundedCornerShape(14.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(alert.alertType.replace('_', ' '), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text(alert.message, style = MaterialTheme.typography.bodyMedium)
+                        Text("Created ${formatDashboardTime(alert.createdAt)} · ${alert.relatedType} #${alert.relatedId}",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
+        Text("Recent activity", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        if (events.isEmpty()) {
+            Text("Activity will appear here as changes are recorded.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            events.forEach { event ->
+                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top) {
+                        Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(event.eventType.replace('_', ' '), fontWeight = FontWeight.SemiBold)
+                            event.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            Text("${formatDashboardTime(event.occurredAt)} · ${event.relatedType ?: "General"}",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }
     }
-    Spacer(Modifier.height(12.dp))
-    Text(
-        "Reconstruction build: dashboard structure only. Live counts and workflows will be connected after the original data schema and screen behavior are recovered.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
 }
 
 @Composable
-private fun MetricCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier = modifier, shape = RoundedCornerShape(16.dp),
+private fun DashboardMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier = modifier, shape = RoundedCornerShape(15.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-        Column(Modifier.padding(16.dp)) {
-            Text(label, style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Spacer(Modifier.height(8.dp))
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
     }
 }
+
+private fun formatDashboardTime(timestamp: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(timestamp))
 
 @Composable
 private fun ModulePlaceholder(destination: AppDestination) {
@@ -148,7 +242,7 @@ private fun ModulePlaceholder(destination: AppDestination) {
                 Icon(destination.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(destination.description, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "This module is scaffolded. Its data fields and actions will be implemented against recovered APK behavior rather than guessed.",
+                    "This module is scaffolded. Its data fields and actions will be implemented against the project data model.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

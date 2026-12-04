@@ -33,3 +33,11 @@ jobs:
           name: chw-tracker-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Upload Room schema snapshots
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chw-tracker-room-schemas
+          path: app/schemas/**/*.json
+          if-no-files-found: warn

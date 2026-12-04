@@ -61,3 +61,15 @@ data class ProjectImportValidationResult(val issues: List<ImportValidationIssue>
     val warnings: List<ImportValidationIssue> get() = issues.filter { it.severity == ImportIssueSeverity.WARNING }
     val isValid: Boolean get() = errors.isEmpty()
 }
+
+/** Read-only diff summary shown before an existing project workbook update. */
+data class ProjectImportUpdatePreview(
+    val projectId: Long,
+    val existingProjectName: String,
+    val incomingProjectName: String,
+    val newUnits: Int,
+    val newUnitFcus: Int,
+    val newServiceEquipment: Int,
+    val equipmentMoves: List<String>,
+    val existingRowsPreserved: Boolean = true
+)

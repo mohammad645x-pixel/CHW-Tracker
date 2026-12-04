@@ -182,3 +182,5 @@ The active work-stage DAO now enforces the confirmed FCU sequence at the persist
 ### Assignment timeline integrity
 
 Worker task transfers and primary-team moves now also check the most recent closed record when there is no active record. A new interval cannot be inserted with a start timestamp earlier than the previous interval's end. This closes a gap where a backdated assignment could overlap historical work even though no assignment was currently open. The checks remain transactional and preserve the closed history rows.
+
+The assignment interval rule is also extracted into the pure domain component `AssignmentTimelineRules` and covered by JVM tests for exact handoff boundaries, valid later starts, negative timestamps, and rejected overlaps. The transactional DAO calls this same tested rule for task transfers, new assignments, and primary-team membership changes.

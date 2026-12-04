@@ -1289,12 +1289,13 @@ abstract class ChwDao {
             check(getActiveWorkGroups().any { it.id == targetGroupId }) { "Target work group is not active" }
         }
         val old = getActiveAssignment(workerId)
+        val oldGroupMember = getActiveWorkGroupMembership(workerId)
+        check(oldGroupMember == null || old?.workGroupId == oldGroupMember.workGroupId) {
+            "Worker has an inconsistent active group membership; transfer was stopped"
+        }
         val newId = transferWorker(workerId, newAssignment, transferredAt)
-        old?.let { previous ->
-            val oldGroupMember = getActiveWorkGroupMembership(workerId)
-            if (oldGroupMember != null && oldGroupMember.workGroupId == previous.workGroupId) {
-                check(closeWorkGroupMember(oldGroupMember.id, transferredAt) == 1) { "Previous group membership changed" }
-            }
+        if (oldGroupMember != null) {
+            check(closeWorkGroupMember(oldGroupMember.id, transferredAt) == 1) { "Previous group membership changed" }
         }
         if (targetGroupId != null) {
             insertWorkGroupMemberInternal(WorkGroupMemberEntity(

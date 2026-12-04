@@ -1104,6 +1104,9 @@ abstract class ChwDao {
     @Query("SELECT * FROM workers WHERE id = :workerId LIMIT 1")
     abstract suspend fun getWorkerById(workerId: Long): WorkerEntity?
 
+    @Query("SELECT * FROM locations WHERE archivedAt IS NULL AND type IN ('ZONE', 'APARTMENT', 'TOWNHOUSE') ORDER BY displayName COLLATE NOCASE, code COLLATE NOCASE")
+    abstract suspend fun getAssignableLocations(): List<LocationEntity>
+
     @Query("SELECT * FROM teams WHERE id = :teamId AND archivedAt IS NULL LIMIT 1")
     abstract suspend fun getActiveTeamById(teamId: Long): TeamEntity?
 
@@ -1244,16 +1247,24 @@ abstract class ChwDao {
         locationId: Long,
         workType: WorkType,
         stageKey: String,
+        workDate: String,
         startedAt: Long
     ): Long {
         com.example.chwtracker.domain.WorkforceRules.validateTimestamp(startedAt)
+        com.example.chwtracker.domain.WorkforceRules.validateAttendanceDate(workDate)
         com.example.chwtracker.domain.WorkforceRules.requireGroupMembersNotEmpty(workerIds)
         val cleanName = com.example.chwtracker.domain.WorkforceRules.validateTeamName(name)
         require(stageKey.isNotBlank() && stageKey.length <= 120) { "A valid work stage is required" }
-        check(getLocation(locationId) != null) { "Work location does not exist" }
+        val targetLocation = checkNotNull(getLocation(locationId)) { "Work location does not exist" }
+        check(targetLocation.type in setOf(LocationType.ZONE, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
+            "Assignments must target a Part/Zone, Apartment or Townhouse"
+        }
         workerIds.forEach { id ->
             val worker = checkNotNull(getWorkerById(id)) { "Worker $id does not exist" }
             check(worker.archivedAt == null) { "Archived workers cannot be assigned" }
+            check(getAttendance(id, workDate)?.status == AttendanceStatus.PRESENT) {
+                "Only workers marked Present can receive an active assignment"
+            }
             check(getActiveAssignment(id) == null) { "Worker ${worker.fullName} already has an active assignment" }
             val latest = getLatestAssignment(id)
             com.example.chwtracker.domain.AssignmentTimelineRules.requireValidNewStart(startedAt, latest?.endedAt)

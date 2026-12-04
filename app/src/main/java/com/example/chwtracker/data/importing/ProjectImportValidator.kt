@@ -34,7 +34,11 @@ class ProjectImportValidator {
         if (draft.projectName.isBlank()) issue("Project", 2, "ProjectName", null, "ProjectName is required")
 
         duplicateRows(draft.serviceLevels.map { it.code to it.excelRow }, "ServiceLevels", "ServiceLevelCode")
+        duplicateRows(draft.serviceLevels.map { it.name to it.excelRow }, "ServiceLevels", "ServiceLevelName")
         duplicateRows(draft.towers.map { it.code to it.excelRow }, "Towers", "TowerCode")
+        if (draft.serviceLevels.size != 3) {
+            issue("ServiceLevels", null, "ServiceLevelCode", null, "Exactly three service levels are required")
+        }
 
         val expectedLevels = setOf("ground floor", "podium 01", "podium 02")
         val actualLevels = draft.serviceLevels.map { key(it.name) }.toSet()

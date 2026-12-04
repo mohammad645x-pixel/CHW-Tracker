@@ -36,6 +36,10 @@ import com.example.chwtracker.data.WorkerJobTitle
 import com.example.chwtracker.data.WorkType
 import com.example.chwtracker.data.WorkGroupEntity
 import com.example.chwtracker.data.LocationEntity
+import com.example.chwtracker.data.PlanKind
+import com.example.chwtracker.data.DailyPlanEntity
+import com.example.chwtracker.data.PlannedAssignmentDraft
+import com.example.chwtracker.data.PlannedWorkerPosition
 import com.example.chwtracker.data.WorkTrackingRepository
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -155,6 +159,7 @@ fun WorkforceScreen() {
         }
 
         WorkGroupAssignmentPanel(dao = dao, workers = workers, today = today, onSaved = { reload++ })
+        DailyPlanningPanel(dao = dao, workers = workers, onSaved = { reload++ })
         if (activeGroups.isNotEmpty()) {
             Text("Active temporary groups", style = MaterialTheme.typography.titleMedium)
             activeGroups.forEach { group ->
@@ -374,5 +379,217 @@ private fun WorkGroupAssignmentPanel(
                     text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } })
             }
         }
+    }
+}
+
+
+@Composable
+private fun DailyPlanningPanel(
+    dao: com.example.chwtracker.data.ChwDao,
+    workers: List<WorkforceRow>,
+    onSaved: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var planDate by remember { mutableStateOf(LocalDate.now().plusDays(1).toString()) }
+    var kind by remember { mutableStateOf(PlanKind.ORIGINAL) }
+    var locations by remember { mutableStateOf<List<LocationEntity>>(emptyList()) }
+    var attendance by remember { mutableStateOf<Map<Long, AttendanceStatus>>(emptyMap()) }
+    var plan by remember { mutableStateOf<DailyPlanEntity?>(null) }
+    var drafts by remember { mutableStateOf<List<PlannedAssignmentDraft>>(emptyList()) }
+    var selectedLocationId by remember { mutableStateOf<Long?>(null) }
+    var workType by remember { mutableStateOf(WorkType.PIPE) }
+    var stageKey by remember { mutableStateOf(WorkTrackingRepository.PIPE_STAGES.first()) }
+    var selectedWorkerIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var locationMenu by remember { mutableStateOf(false) }
+    var typeMenu by remember { mutableStateOf(false) }
+    var stageMenu by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var revision by remember { mutableStateOf(0) }
+
+    LaunchedEffect(planDate, kind, revision) {
+        loading = true
+        try {
+            locations = dao.getAssignableLocations()
+            attendance = dao.getAttendanceForDate(planDate).associate { it.workerId to it.status }
+            plan = dao.getDailyPlan(planDate, kind)
+            val existing = plan
+            drafts = if (existing == null) emptyList() else dao.getPlannedAssignments(existing.id).map { assignment ->
+                PlannedAssignmentDraft(
+                    locationId = assignment.locationId,
+                    workType = assignment.workType,
+                    stageKey = assignment.stageKey,
+                    workers = dao.getPlannedWorkers(assignment.id).map { PlannedWorkerPosition(it.workerId, it.isVacantPosition) }
+                )
+            }
+            selectedLocationId = selectedLocationId?.takeIf { id -> locations.any { it.id == id } } ?: locations.firstOrNull()?.id
+            selectedWorkerIds = emptySet()
+            error = null
+        } catch (e: Exception) {
+            error = e.message ?: "Unable to load daily plan"
+        } finally {
+            loading = false
+        }
+    }
+
+    val usedWorkerIds = drafts.flatMap { it.workers }.map { it.workerId }.toSet()
+    val eligibleWorkers = workers.filter { row ->
+        row.worker.id !in usedWorkerIds && (kind == PlanKind.ORIGINAL || attendance[row.worker.id] != null)
+    }
+
+    Card {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Daily planning", style = MaterialTheme.typography.titleLarge)
+            Text("Save the original plan first. On the work date, record attendance and prepare the actual execution plan. Absent workers remain visible as vacant positions until you choose replacements.")
+            OutlinedTextField(
+                value = planDate,
+                onValueChange = { planDate = it.trim() },
+                label = { Text("Plan date (YYYY-MM-DD)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = !loading, onClick = { kind = PlanKind.ORIGINAL; revision++ }) {
+                    Text(if (kind == PlanKind.ORIGINAL) "✓ Original plan" else "Original plan")
+                }
+                OutlinedButton(enabled = !loading, onClick = { kind = PlanKind.ACTUAL; revision++ }) {
+                    Text(if (kind == PlanKind.ACTUAL) "✓ Actual plan" else "Actual plan")
+                }
+            }
+            Text(
+                when (kind) {
+                    PlanKind.ORIGINAL -> "Planned workforce before attendance is known."
+                    PlanKind.ACTUAL -> "Only workers with attendance recorded for this date can be included. Present workers are assigned; absent workers are retained as vacant positions."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            plan?.let {
+                Text(
+                    if (it.finalizedAt == null) "Saved draft • editable" else "Finalized • read-only",
+                    color = if (it.finalizedAt == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            } ?: Text("Not saved yet", style = MaterialTheme.typography.labelMedium)
+
+            Text("Add a planned task", style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = { locationMenu = true }, enabled = !loading && locations.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                Text(locations.firstOrNull { it.id == selectedLocationId }?.let { "${it.displayName} (${it.code})" } ?: "Select location")
+            }
+            DropdownMenu(expanded = locationMenu, onDismissRequest = { locationMenu = false }) {
+                locations.forEach { location ->
+                    DropdownMenuItem(text = { Text("${location.displayName} (${location.code})") }, onClick = { selectedLocationId = location.id; locationMenu = false })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.weight(1f)) { Text(workType.name) }
+                OutlinedButton(onClick = { stageMenu = true }, modifier = Modifier.weight(2f)) { Text(stageKey) }
+            }
+            DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                WorkType.entries.forEach { type ->
+                    DropdownMenuItem(text = { Text(type.name) }, onClick = {
+                        workType = type
+                        stageKey = if (type == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES.first() else WorkTrackingRepository.FCU_STAGES.first()
+                        typeMenu = false
+                    })
+                }
+            }
+            DropdownMenu(expanded = stageMenu, onDismissRequest = { stageMenu = false }) {
+                (if (workType == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES else WorkTrackingRepository.FCU_STAGES).forEach { stage ->
+                    DropdownMenuItem(text = { Text(stage) }, onClick = { stageKey = stage; stageMenu = false })
+                }
+            }
+            Text("Select workers", style = MaterialTheme.typography.labelLarge)
+            if (eligibleWorkers.isEmpty()) {
+                Text(if (kind == PlanKind.ACTUAL) "No workers have attendance recorded for this date, or all are already included." else "No unassigned workers remain in this plan.")
+            }
+            eligibleWorkers.forEach { row ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = row.worker.id in selectedWorkerIds,
+                        onCheckedChange = { checked ->
+                            selectedWorkerIds = if (checked) selectedWorkerIds + row.worker.id else selectedWorkerIds - row.worker.id
+                        },
+                        enabled = plan?.finalizedAt == null
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(row.worker.fullName)
+                        Text(
+                            if (kind == PlanKind.ORIGINAL) "${row.worker.workerCode} • ${row.teamName}"
+                            else "${row.worker.workerCode} • ${attendance[row.worker.id]?.name ?: "No attendance"}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (kind == PlanKind.ACTUAL && attendance[row.worker.id] == AttendanceStatus.ABSENT) {
+                        Text("VACANT", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            Button(
+                enabled = !loading && plan?.finalizedAt == null && selectedLocationId != null && selectedWorkerIds.isNotEmpty(),
+                onClick = {
+                    val positions = selectedWorkerIds.map { id ->
+                        PlannedWorkerPosition(id, kind == PlanKind.ACTUAL && attendance[id] == AttendanceStatus.ABSENT)
+                    }
+                    drafts = drafts + PlannedAssignmentDraft(checkNotNull(selectedLocationId), workType, stageKey, positions)
+                    selectedWorkerIds = emptySet()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Add task to plan") }
+
+            if (drafts.isNotEmpty()) {
+                Text("Plan tasks (${drafts.size})", style = MaterialTheme.typography.titleMedium)
+                drafts.forEachIndexed { index, draft ->
+                    val location = locations.firstOrNull { it.id == draft.locationId }
+                    Card {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${index + 1}. ${location?.displayName ?: "Location"} • ${draft.workType.name}", style = MaterialTheme.typography.titleSmall)
+                            Text(draft.stageKey, style = MaterialTheme.typography.bodySmall)
+                            Text("${draft.workers.count { !it.isVacantPosition }} assigned • ${draft.workers.count { it.isVacantPosition }} vacant", style = MaterialTheme.typography.bodySmall)
+                            TextButton(enabled = plan?.finalizedAt == null, onClick = { drafts = drafts.filterIndexed { i, _ -> i != index } }) { Text("Remove task") }
+                        }
+                    }
+                }
+            }
+            Button(
+                enabled = !loading && plan?.finalizedAt == null && drafts.isNotEmpty(),
+                onClick = {
+                    scope.launch {
+                        loading = true
+                        try {
+                            dao.saveDailyPlanSnapshot(planDate, kind, drafts, System.currentTimeMillis())
+                            revision++
+                            onSaved()
+                        } catch (e: Exception) {
+                            error = e.message ?: "Could not save daily plan"
+                        } finally {
+                            loading = false
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (plan == null) "Save plan snapshot" else "Update plan draft") }
+            Button(
+                enabled = !loading && plan != null && plan?.finalizedAt == null,
+                onClick = {
+                    scope.launch {
+                        loading = true
+                        try {
+                            dao.finalizeDailyPlan(planDate, kind, System.currentTimeMillis())
+                            revision++
+                        } catch (e: Exception) {
+                            error = e.message ?: "Could not finalize plan"
+                        } finally {
+                            loading = false
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Finalize plan") }
+        }
+    }
+    error?.let { message ->
+        AlertDialog(onDismissRequest = { error = null }, title = { Text("Daily planning") },
+            text = { Text(message) }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } })
     }
 }

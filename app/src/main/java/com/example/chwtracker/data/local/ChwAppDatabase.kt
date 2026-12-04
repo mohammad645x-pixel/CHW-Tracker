@@ -31,7 +31,8 @@ import com.example.chwtracker.data.local.dao.ChwUnitDao
     version = 2,
     exportSchema = true
 )
-abstract class ChwAppDatabase : RoomDatabase() {\n    abstract fun chwUnitDao(): ChwUnitDao
+abstract class ChwAppDatabase : RoomDatabase() {
+    abstract fun chwUnitDao(): ChwUnitDao
     companion object {
         const val DATABASE_NAME = "chw_tracker_offline.db"
 

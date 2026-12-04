@@ -1054,6 +1054,15 @@ abstract class ChwDao {
     @Query("SELECT * FROM daily_plans WHERE planDate = :planDate AND kind = :kind LIMIT 1")
     abstract suspend fun getDailyPlan(planDate: String, kind: PlanKind): DailyPlanEntity?
 
+    @Query("SELECT * FROM daily_plans WHERE id = :planId LIMIT 1")
+    protected abstract suspend fun getDailyPlanById(planId: Long): DailyPlanEntity?
+
+    @Query("SELECT * FROM planned_assignments WHERE id = :assignmentId LIMIT 1")
+    protected abstract suspend fun getPlannedAssignmentById(assignmentId: Long): PlannedAssignmentEntity?
+
+    @Update
+    protected abstract suspend fun updatePlannedAssignmentInternal(assignment: PlannedAssignmentEntity)
+
     @Query("SELECT * FROM planned_assignments WHERE planId = :planId ORDER BY id")
     abstract suspend fun getPlannedAssignments(planId: Long): List<PlannedAssignmentEntity>
 
@@ -1120,6 +1129,9 @@ abstract class ChwDao {
             insertDailyPlanInternal(DailyPlanEntity(planDate = planDate, kind = kind, createdAt = createdAt))
         } else {
             check(existing.finalizedAt == null) { "This plan has been finalized and is read-only" }
+            check(getPlannedAssignments(existing.id).none { it.workGroupId != null }) {
+                "A plan task has already started; its execution snapshot cannot be rewritten"
+            }
             deletePlannedWorkersForPlan(existing.id)
             deletePlannedAssignmentsForPlan(existing.id)
             updateDailyPlanInternal(existing.copy(createdAt = createdAt))
@@ -1145,6 +1157,42 @@ abstract class ChwDao {
                 .put("assignmentCount", assignments.size).put("workerPositionCount", allWorkerIds.size).toString()
         ))
         return planId
+    }
+
+
+    @Transaction
+    open suspend fun startPlannedAssignment(assignmentId: Long, groupName: String, startedAt: Long): Long {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(startedAt)
+        val assignment = checkNotNull(getPlannedAssignmentById(assignmentId)) { "Planned task does not exist" }
+        val plan = checkNotNull(getDailyPlanById(assignment.planId)) { "Daily plan does not exist" }
+        check(plan.kind == PlanKind.ACTUAL && plan.finalizedAt != null) {
+            "Finalize the actual execution plan before starting planned tasks"
+        }
+        check(assignment.workGroupId == null) { "This planned task has already been started" }
+        val positions = getPlannedWorkers(assignment.id)
+        val workerIds = positions.filterNot { it.isVacantPosition }.map { it.workerId }
+        check(workerIds.isNotEmpty()) { "This task has no present workers; assign a replacement before starting" }
+        val cleanName = com.example.chwtracker.domain.WorkforceRules.validateTeamName(groupName)
+        val groupId = createAndAssignWorkGroup(
+            name = cleanName,
+            workerIds = workerIds,
+            locationId = assignment.locationId,
+            workType = assignment.workType,
+            stageKey = assignment.stageKey,
+            workDate = plan.planDate,
+            startedAt = startedAt
+        )
+        updatePlannedAssignmentInternal(assignment.copy(workGroupId = groupId))
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "PLANNED_TASK_STARTED",
+            occurredAt = startedAt,
+            relatedType = "PLANNED_ASSIGNMENT",
+            relatedId = assignment.id,
+            locationId = assignment.locationId,
+            afterJson = JSONObject().put("planDate", plan.planDate)
+                .put("workGroupId", groupId).put("workerIds", workerIds).toString()
+        ))
+        return groupId
     }
 
     @Transaction

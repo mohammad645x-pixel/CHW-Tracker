@@ -25,11 +25,11 @@ class ProjectImportRepository(
     suspend fun updateExistingProject(
         draft: ProjectImportDraft,
         updatedAt: Long,
-        confirmEquipmentMoves: Boolean
+        confirmedEquipmentMoves: List<String>
     ): ProjectImportCommitResult {
         val validation = validator.validate(draft)
         require(validation.isValid) { "Workbook contains " + validation.errors.size + " blocking validation error(s); no data was written." }
-        val projectId = dao.updateExistingProjectFromWorkbook(draft, updatedAt, confirmEquipmentMoves)
+        val projectId = dao.updateExistingProjectFromWorkbook(draft, updatedAt, confirmedEquipmentMoves)
         return ProjectImportCommitResult(projectId, draft.projectCode.trim(), draft.projectName.trim())
     }
 

@@ -1,7 +1,6 @@
 package com.example.chwtracker.data
 
 import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import com.example.chwtracker.data.importing.FloorRow
 import com.example.chwtracker.data.importing.ImportedEquipmentType
@@ -19,17 +18,23 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * Regression coverage for restoring an archived service-equipment identity
  * when that same equipment is reintroduced by an existing-project workbook.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class ArchivedServiceEquipmentRestoreTest {
     private lateinit var database: ChwAppDatabase
 
     @Before
     fun createDatabase() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+        val context = RuntimeEnvironment.getApplication()
         database = Room.inMemoryDatabaseBuilder(context, ChwAppDatabase::class.java)
             .allowMainThreadQueries()
             .build()

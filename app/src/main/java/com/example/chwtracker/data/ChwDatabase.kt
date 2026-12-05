@@ -1997,6 +1997,99 @@ abstract class ChwDao {
     abstract suspend fun getRecentActivityEvents(limit: Int = 8): List<ActivityEventEntity>
 
 
+    @Query("SELECT * FROM worker_assignments WHERE endedAt IS NULL ORDER BY startedAt, id")
+    protected abstract suspend fun getAllActiveAssignments(): List<WorkerAssignmentEntity>
+
+    /**
+     * Closes the current day's active workforce assignments without completing any work stage.
+     * All changes and activity events are committed atomically; history remains available.
+     */
+    @Transaction
+    open suspend fun endWorkday(workDate: String, endedAt: Long): Int {
+        com.example.chwtracker.domain.WorkforceRules.validateAttendanceDate(workDate)
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(endedAt)
+        val localEndDate = java.time.Instant.ofEpochMilli(endedAt)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        require(localEndDate == workDate) { "End time must belong to the selected work date" }
+
+        var closedAssignments = 0
+        val groups = getActiveWorkGroups()
+        groups.forEach { group ->
+            val members = getActiveWorkGroupMembers(group.id)
+            members.forEach { member ->
+                val assignment = getActiveAssignment(member.workerId)
+                if (assignment != null && assignment.workGroupId == group.id) {
+                    check(endedAt >= assignment.startedAt) { "End time cannot precede an active assignment" }
+                    check(closeAssignment(assignment.id, endedAt) == 1) { "An assignment changed while ending the workday" }
+                    closedAssignments++
+                    insertActivityEvent(ActivityEventEntity(
+                        eventType = "WORKER_ASSIGNMENT_ENDED_FOR_DAY",
+                        occurredAt = endedAt,
+                        relatedType = "WORKER",
+                        relatedId = member.workerId,
+                        workerId = member.workerId,
+                        locationId = assignment.locationId,
+                        beforeJson = JSONObject().put("workType", assignment.workType.name)
+                            .put("stageKey", assignment.stageKey).put("workGroupId", group.id).toString(),
+                        note = "Workday ended; unfinished work remains incomplete"
+                    ))
+                } else if (assignment != null) {
+                    check(assignment.workGroupId == null) {
+                        "Worker assignment and active group membership are inconsistent"
+                    }
+                }
+                check(closeWorkGroupMember(member.id, endedAt) == 1) {
+                    "A group membership changed while ending the workday"
+                }
+            }
+            check(closeWorkGroup(group.id, endedAt) == 1) { "A work group changed while ending the workday" }
+            insertActivityEvent(ActivityEventEntity(
+                eventType = "WORK_GROUP_CLOSED_FOR_DAY",
+                occurredAt = endedAt,
+                relatedType = "WORK_GROUP",
+                relatedId = group.id,
+                note = "Workday ended; no work stage was marked Completed"
+            ))
+        }
+
+        // Also close any valid active assignment that is not attached to a temporary group.
+        getAllActiveAssignments().forEach { assignment ->
+            check(endedAt >= assignment.startedAt) { "End time cannot precede an active assignment" }
+            check(assignment.workGroupId == null) {
+                "An active grouped assignment remained after group closure; workday was not finalized"
+            }
+            check(closeAssignment(assignment.id, endedAt) == 1) { "An assignment changed while ending the workday" }
+            closedAssignments++
+            val membership = getActiveWorkGroupMembership(assignment.workerId)
+            if (membership != null) {
+                check(closeWorkGroupMember(membership.id, endedAt) == 1) {
+                    "A group membership changed while ending the workday"
+                }
+                if (getActiveWorkGroupMembers(membership.workGroupId).isEmpty()) {
+                    closeWorkGroup(membership.workGroupId, endedAt)
+                }
+            }
+            insertActivityEvent(ActivityEventEntity(
+                eventType = "WORKER_ASSIGNMENT_ENDED_FOR_DAY",
+                occurredAt = endedAt,
+                relatedType = "WORKER",
+                relatedId = assignment.workerId,
+                workerId = assignment.workerId,
+                locationId = assignment.locationId,
+                beforeJson = JSONObject().put("workType", assignment.workType.name)
+                    .put("stageKey", assignment.stageKey).toString(),
+                note = "Workday ended; unfinished work remains incomplete"
+            ))
+        }
+        insertActivityEvent(ActivityEventEntity(
+            eventType = "WORKDAY_ENDED",
+            occurredAt = endedAt,
+            relatedType = "WORKDAY",
+            note = "Closed $closedAssignments active worker assignments for $workDate; work stages were not auto-completed"
+        ))
+        return closedAssignments
+    }
+
     @Transaction
     open suspend fun closeTemporaryWorkGroup(groupId: Long, endedAt: Long) {
         com.example.chwtracker.domain.WorkforceRules.validateTimestamp(endedAt)

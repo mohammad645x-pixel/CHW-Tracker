@@ -161,7 +161,7 @@ data class AttendanceEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, v
 data class DailyPlanEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val planDate: String, val kind: PlanKind, val createdAt: Long, val finalizedAt: Long? = null)
 
 @Entity(tableName = "planned_assignments", foreignKeys = [ForeignKey(entity = DailyPlanEntity::class, parentColumns = ["id"], childColumns = ["planId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkGroupEntity::class, parentColumns = ["id"], childColumns = ["workGroupId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("planId"), Index("locationId"), Index("workGroupId")])
-data class PlannedAssignmentEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val planId: Long, val locationId: Long, val workGroupId: Long? = null, val workType: WorkType, val stageKey: String, val createdAt: Long)
+data class PlannedAssignmentEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val planId: Long, val locationId: Long, val workGroupId: Long? = null, val workType: WorkType, val stageKey: String, val createdAt: Long, val workItemId: Long? = null)
 
 @Entity(tableName = "planned_assignment_workers", foreignKeys = [ForeignKey(entity = PlannedAssignmentEntity::class, parentColumns = ["id"], childColumns = ["plannedAssignmentId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("plannedAssignmentId"), Index("workerId")])
 data class PlannedAssignmentWorkerEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val plannedAssignmentId: Long, val workerId: Long, val isVacantPosition: Boolean = false)
@@ -171,11 +171,12 @@ data class PlannedAssignmentDraft(
     val locationId: Long,
     val workType: WorkType,
     val stageKey: String,
-    val workers: List<PlannedWorkerPosition>
+    val workers: List<PlannedWorkerPosition>,
+    val workItemId: Long? = null
 )
 
 @Entity(tableName = "worker_assignments", foreignKeys = [ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkGroupEntity::class, parentColumns = ["id"], childColumns = ["workGroupId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("workerId"), Index("locationId"), Index("workGroupId"), Index(value = ["workerId", "endedAt"])])
-data class WorkerAssignmentEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workerId: Long, val workGroupId: Long? = null, val locationId: Long, val workType: WorkType, val stageKey: String, val startedAt: Long, val endedAt: Long? = null)
+data class WorkerAssignmentEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workerId: Long, val workGroupId: Long? = null, val locationId: Long, val workType: WorkType, val stageKey: String, val startedAt: Long, val endedAt: Long? = null, val workItemId: Long? = null)
 
 @Entity(tableName = "service_equipment", foreignKeys = [
     ForeignKey(entity = ProjectEntity::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.RESTRICT),
@@ -241,6 +242,7 @@ data class ReadyLocationAlertRow(val relatedId: Long, val message: String)
 data class OnHoldStageAlertRow(val relatedId: Long, val stageKey: String, val locationName: String)
 data class CarryForwardStageRow(
     val stageExecutionId: Long,
+    val workItemId: Long,
     val locationId: Long,
     val locationName: String,
     val workType: WorkType,
@@ -823,20 +825,21 @@ abstract class ChwDao {
 
     @Query("""
         SELECT wse.id AS stageExecutionId,
+               wi.id AS workItemId,
                CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END AS locationId,
                l.displayName AS locationName,
                wi.workType AS workType,
                wse.stageKey AS stageKey,
-               GROUP_CONCAT(DISTINCT wse.status) AS statusSummary,
-               GROUP_CONCAT(DISTINCT COALESCE(se.equipmentName, wi.scopeKey)) AS scopeName
+               wse.status AS statusSummary,
+               COALESCE(se.equipmentName, uf.label, wi.scopeKey) AS scopeName
         FROM work_stage_executions wse
         INNER JOIN work_items wi ON wi.id = wse.workItemId
         LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId
+        LEFT JOIN unit_fcus uf ON uf.id = wi.fcuId
         INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END
         WHERE wse.status IN ('IN_PROGRESS', 'ON_HOLD')
           AND l.archivedAt IS NULL
-        GROUP BY locationId, l.displayName, wi.workType, wse.stageKey
-        ORDER BY MAX(wse.updatedAt) DESC, l.displayName COLLATE NOCASE, wse.stageKey COLLATE NOCASE
+        ORDER BY wse.updatedAt DESC, l.displayName COLLATE NOCASE, scopeName COLLATE NOCASE, wse.stageKey COLLATE NOCASE
     """)
     abstract suspend fun getCarryForwardStages(): List<CarryForwardStageRow>
 
@@ -1262,6 +1265,12 @@ abstract class ChwDao {
             }
             val stages = if (draft.workType == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES else WorkTrackingRepository.FCU_STAGES
             require(draft.stageKey in stages) { "A planned stage does not match its work type" }
+            if (draft.workItemId != null) {
+                val scope = checkNotNull(getWorkItemById(draft.workItemId)) { "A planned FCU/Pipe work scope no longer exists" }
+                val scopeLocationId = scope.serviceEquipmentId?.let { getServiceEquipmentById(it)?.zoneLocationId } ?: scope.locationId
+                check(scopeLocationId == draft.locationId && scope.workType == draft.workType) { "The selected work scope does not belong to this planned location and work type" }
+                check(findWorkStage(scope.id, draft.stageKey)?.status in listOf(ExecutionStatus.IN_PROGRESS, ExecutionStatus.ON_HOLD)) { "Only an unfinished work stage can be carried forward" }
+            }
             if (draft.workType == WorkType.FCU) {
                 val hasFcu = when (location.type) {
                     LocationType.ZONE -> getServiceEquipmentForZone(location.id).any { it.equipmentType == ServiceEquipmentType.FCU }
@@ -1305,7 +1314,7 @@ abstract class ChwDao {
         assignments.forEach { draft ->
             val assignmentId = insertPlannedAssignmentInternal(PlannedAssignmentEntity(
                 planId = planId, locationId = draft.locationId, workType = draft.workType,
-                stageKey = draft.stageKey, createdAt = createdAt
+                stageKey = draft.stageKey, createdAt = createdAt, workItemId = draft.workItemId
             ))
             draft.workers.forEach { position ->
                 insertPlannedWorkerInternal(PlannedAssignmentWorkerEntity(
@@ -1346,7 +1355,8 @@ abstract class ChwDao {
             workType = assignment.workType,
             stageKey = assignment.stageKey,
             workDate = plan.planDate,
-            startedAt = startedAt
+            startedAt = startedAt,
+            workItemId = assignment.workItemId
         )
         updatePlannedAssignmentInternal(assignment.copy(workGroupId = groupId))
         insertActivityEvent(ActivityEventEntity(
@@ -1356,7 +1366,7 @@ abstract class ChwDao {
             relatedId = assignment.id,
             locationId = assignment.locationId,
             afterJson = JSONObject().put("planDate", plan.planDate)
-                .put("workGroupId", groupId).put("workerIds", workerIds).toString()
+                .put("workGroupId", groupId).put("workerIds", workerIds).put("workItemId", assignment.workItemId).toString()
         ))
         return groupId
     }
@@ -1750,7 +1760,8 @@ abstract class ChwDao {
         workType: WorkType,
         stageKey: String,
         workDate: String,
-        startedAt: Long
+        startedAt: Long,
+        workItemId: Long? = null
     ): Long {
         com.example.chwtracker.domain.WorkforceRules.validateTimestamp(startedAt)
         com.example.chwtracker.domain.WorkforceRules.validateAttendanceDate(workDate)
@@ -1763,6 +1774,11 @@ abstract class ChwDao {
         }
         val allowedStages = if (workType == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES else WorkTrackingRepository.FCU_STAGES
         require(stageKey.trim() in allowedStages) { "Selected stage does not belong to the chosen work type" }
+        if (workItemId != null) {
+            val scope = checkNotNull(getWorkItemById(workItemId)) { "Selected work scope does not exist" }
+            check(scope.locationId == locationId && scope.workType == workType && scope.serviceEquipmentId?.let { getServiceEquipmentById(it)?.zoneLocationId } ?: scope.locationId == locationId) { "Selected work scope does not belong to this location and work type" }
+            check(findWorkStage(workItemId, stageKey.trim())?.status in listOf(ExecutionStatus.IN_PROGRESS, ExecutionStatus.ON_HOLD)) { "The selected unfinished work stage is no longer available to carry forward" }
+        }
         if (workType == WorkType.FCU) {
             val hasConfiguredFcu = when (targetLocation.type) {
                 LocationType.ZONE -> getServiceEquipmentForZone(locationId).any { it.equipmentType == ServiceEquipmentType.FCU }
@@ -1786,7 +1802,7 @@ abstract class ChwDao {
             insertWorkGroupMemberInternal(WorkGroupMemberEntity(workGroupId = groupId, workerId = id, startedAt = startedAt))
             insertAssignmentInternal(WorkerAssignmentEntity(
                 workerId = id, workGroupId = groupId, locationId = locationId,
-                workType = workType, stageKey = stageKey.trim(), startedAt = startedAt
+                workType = workType, stageKey = stageKey.trim(), startedAt = startedAt, workItemId = workItemId
             ))
         }
         insertActivityEvent(ActivityEventEntity(
@@ -2169,7 +2185,7 @@ abstract class ChwDao {
 
 @Database(
     entities = [ProjectEntity::class, ProjectImportIdentityEntity::class, SiteAreaEntity::class, LocationEntity::class, UnitConfigurationEntity::class, UnitRoomEntity::class, UnitFcuEntity::class, WorkerEntity::class, TeamEntity::class, TeamMembershipEntity::class, WorkGroupEntity::class, WorkGroupMemberEntity::class, AttendanceEntity::class, DailyPlanEntity::class, PlannedAssignmentEntity::class, PlannedAssignmentWorkerEntity::class, WorkerAssignmentEntity::class, ServiceEquipmentEntity::class, WorkItemEntity::class, WorkStageExecutionEntity::class, LocationControlEntity::class, ConsultantHandoverEntity::class, ActionAlertEntity::class, ActivityEventEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 @TypeConverters(ChwConverters::class)

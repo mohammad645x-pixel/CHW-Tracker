@@ -311,6 +311,9 @@ abstract class ChwDao {
     @Query("SELECT * FROM service_equipment WHERE projectId = :projectId AND archivedAt IS NULL ORDER BY normalizedName COLLATE NOCASE")
     abstract suspend fun getServiceEquipment(projectId: Long): List<ServiceEquipmentEntity>
 
+    @Query("SELECT * FROM service_equipment WHERE projectId = :projectId ORDER BY normalizedName COLLATE NOCASE")
+    protected abstract suspend fun getAllServiceEquipmentForProjectIncludingArchived(projectId: Long): List<ServiceEquipmentEntity>
+
     @Query("SELECT * FROM service_equipment WHERE zoneLocationId = :zoneLocationId AND archivedAt IS NULL ORDER BY normalizedName COLLATE NOCASE")
     abstract suspend fun getServiceEquipmentForZone(zoneLocationId: Long): List<ServiceEquipmentEntity>
 
@@ -536,7 +539,7 @@ abstract class ChwDao {
                 }
             }
         }
-        val equipment = getServiceEquipment(project.id).associateBy { it.normalizedName }
+        val equipment = getAllServiceEquipmentForProjectIncludingArchived(project.id).associateBy { it.normalizedName }
         var newEquipment = 0
         val moves = mutableListOf<String>()
         draft.serviceEquipment.forEach { row ->
@@ -666,7 +669,7 @@ abstract class ChwDao {
             }
         }
 
-        val equipment = getServiceEquipment(project.id).associateBy { it.normalizedName }
+        val equipment = getAllServiceEquipmentForProjectIncludingArchived(project.id).associateBy { it.normalizedName }
         val moves = mutableListOf<String>()
         draft.serviceEquipment.forEach { row ->
             val zoneId = checkNotNull(zoneIds[norm(row.serviceLevelCode) to norm(row.zoneCode)]) { "Unknown equipment zone " + row.zoneCode }
@@ -686,7 +689,14 @@ abstract class ChwDao {
                     insertActivityEvent(ActivityEventEntity(eventType = "SERVICE_EQUIPMENT_MOVED", occurredAt = updatedAt, relatedType = "SERVICE_EQUIPMENT", relatedId = old.id, locationId = zoneId, beforeJson = "{\"zoneLocationId\":" + old.zoneLocationId + "}", afterJson = "{\"zoneLocationId\":" + zoneId + "}", note = "Equipment location updated from Excel workbook"))
                 }
                 val description = row.description.orEmpty().trim()
-                if (old.zoneLocationId != zoneId || old.description != description || old.equipmentType != type) updateServiceEquipmentInternal(old.copy(zoneLocationId = zoneId, description = description, equipmentType = type))
+                if (old.archivedAt != null || old.zoneLocationId != zoneId || old.description != description || old.equipmentType != type) {
+                    updateServiceEquipmentInternal(old.copy(
+                        zoneLocationId = zoneId,
+                        description = description,
+                        equipmentType = type,
+                        archivedAt = null
+                    ))
+                }
             }
         }
         val actualMoves = moves.distinct().sorted()

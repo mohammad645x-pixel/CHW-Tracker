@@ -160,7 +160,7 @@ data class AttendanceEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, v
 @Entity(tableName = "daily_plans", indices = [Index(value = ["planDate", "kind"], unique = true)])
 data class DailyPlanEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val planDate: String, val kind: PlanKind, val createdAt: Long, val finalizedAt: Long? = null)
 
-@Entity(tableName = "planned_assignments", foreignKeys = [ForeignKey(entity = DailyPlanEntity::class, parentColumns = ["id"], childColumns = ["planId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkGroupEntity::class, parentColumns = ["id"], childColumns = ["workGroupId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("planId"), Index("locationId"), Index("workGroupId")])
+@Entity(tableName = "planned_assignments", foreignKeys = [ForeignKey(entity = DailyPlanEntity::class, parentColumns = ["id"], childColumns = ["planId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkGroupEntity::class, parentColumns = ["id"], childColumns = ["workGroupId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkItemEntity::class, parentColumns = ["id"], childColumns = ["workItemId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("planId"), Index("locationId"), Index("workGroupId"), Index("workItemId")])
 data class PlannedAssignmentEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val planId: Long, val locationId: Long, val workGroupId: Long? = null, val workType: WorkType, val stageKey: String, val createdAt: Long, val workItemId: Long? = null)
 
 @Entity(tableName = "planned_assignment_workers", foreignKeys = [ForeignKey(entity = PlannedAssignmentEntity::class, parentColumns = ["id"], childColumns = ["plannedAssignmentId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("plannedAssignmentId"), Index("workerId")])
@@ -175,7 +175,7 @@ data class PlannedAssignmentDraft(
     val workItemId: Long? = null
 )
 
-@Entity(tableName = "worker_assignments", foreignKeys = [ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkGroupEntity::class, parentColumns = ["id"], childColumns = ["workGroupId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("workerId"), Index("locationId"), Index("workGroupId"), Index(value = ["workerId", "endedAt"])])
+@Entity(tableName = "worker_assignments", foreignKeys = [ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = LocationEntity::class, parentColumns = ["id"], childColumns = ["locationId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkGroupEntity::class, parentColumns = ["id"], childColumns = ["workGroupId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkItemEntity::class, parentColumns = ["id"], childColumns = ["workItemId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("workerId"), Index("locationId"), Index("workGroupId"), Index(value = ["workerId", "endedAt"]), Index("workItemId")])
 data class WorkerAssignmentEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workerId: Long, val workGroupId: Long? = null, val locationId: Long, val workType: WorkType, val stageKey: String, val startedAt: Long, val endedAt: Long? = null, val workItemId: Long? = null)
 
 @Entity(tableName = "service_equipment", foreignKeys = [
@@ -1776,7 +1776,8 @@ abstract class ChwDao {
         require(stageKey.trim() in allowedStages) { "Selected stage does not belong to the chosen work type" }
         if (workItemId != null) {
             val scope = checkNotNull(getWorkItemById(workItemId)) { "Selected work scope does not exist" }
-            check(scope.locationId == locationId && scope.workType == workType && scope.serviceEquipmentId?.let { getServiceEquipmentById(it)?.zoneLocationId } ?: scope.locationId == locationId) { "Selected work scope does not belong to this location and work type" }
+            val scopeLocationId = scope.serviceEquipmentId?.let { getServiceEquipmentById(it)?.zoneLocationId } ?: scope.locationId
+            check(scopeLocationId == locationId && scope.workType == workType) { "Selected work scope does not belong to this location and work type" }
             check(findWorkStage(workItemId, stageKey.trim())?.status in listOf(ExecutionStatus.IN_PROGRESS, ExecutionStatus.ON_HOLD)) { "The selected unfinished work stage is no longer available to carry forward" }
         }
         if (workType == WorkType.FCU) {
@@ -1831,6 +1832,12 @@ abstract class ChwDao {
         require(newAssignment.stageKey in allowedStages) { "Target stage does not belong to the selected work type" }
         check(getAttendance(workerId, java.time.LocalDate.now().toString())?.status == AttendanceStatus.PRESENT) {
             "Only a worker marked Present today can be transferred to an active assignment"
+        }
+        if (newAssignment.workItemId != null) {
+            val scope = checkNotNull(getWorkItemById(newAssignment.workItemId)) { "Target work scope does not exist" }
+            val scopeLocationId = scope.serviceEquipmentId?.let { getServiceEquipmentById(it)?.zoneLocationId } ?: scope.locationId
+            check(scopeLocationId == newAssignment.locationId && scope.workType == newAssignment.workType) { "Target work scope does not match the assignment" }
+            check(findWorkStage(scope.id, newAssignment.stageKey)?.status in listOf(ExecutionStatus.IN_PROGRESS, ExecutionStatus.ON_HOLD)) { "Target work stage is no longer unfinished" }
         }
         val targetGroupId = newAssignment.workGroupId
         if (targetGroupId != null) {

@@ -68,8 +68,7 @@ class ArchivedServiceEquipmentRestoreTest {
 
         // Simulate the existing equipment being archived before the workbook is updated.
         database.openHelper.writableDatabase.execSQL(
-            "UPDATE service_equipment SET archivedAt = ? WHERE id = ?",
-            arrayOf(1_300L, original.id)
+            "UPDATE service_equipment SET archivedAt = 1300 WHERE id = ${original.id}"
         )
         assertTrue(dao.getServiceEquipment(projectId).isEmpty())
 

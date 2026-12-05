@@ -818,7 +818,7 @@ private fun DailyPlanningPanel(
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stage.locationName, style = MaterialTheme.typography.titleSmall)
                             Text("${stage.scopeName} • ${stage.workType.name} • ${stage.stageKey}", style = MaterialTheme.typography.bodySmall)
-                            Text("Current status: ${stage.status.name.replace('_', ' ')}", color = if (stage.status == com.example.chwtracker.data.ExecutionStatus.ON_HOLD) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                            Text("Current status: ${stage.statusSummary.replace(',', ' / ').replace('_', ' ')}", color = if ("ON_HOLD" in stage.statusSummary) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                             OutlinedButton(
                                 enabled = !loading && plan?.finalizedAt == null && !alreadyAdded,
                                 onClick = {

@@ -1847,8 +1847,9 @@ abstract class ChwDao {
             check(groupAssignments.all {
                 it.locationId == newAssignment.locationId &&
                     it.workType == newAssignment.workType &&
-                    it.stageKey == newAssignment.stageKey
-            }) { "Target assignment must match the active work group's location and stage" }
+                    it.stageKey == newAssignment.stageKey &&
+                    it.workItemId == newAssignment.workItemId
+            }) { "Target assignment must match the active work group's location, stage and exact Pipe/FCU scope" }
         }
         val old = getActiveAssignment(workerId)
         val oldGroupMember = getActiveWorkGroupMembership(workerId)
@@ -1875,9 +1876,11 @@ abstract class ChwDao {
             relatedType = "WORKER", relatedId = workerId, workerId = workerId,
             locationId = newAssignment.locationId,
             beforeJson = old?.let { JSONObject().put("locationId", it.locationId)
-                .put("workType", it.workType.name).put("stageKey", it.stageKey).toString() },
+                .put("workType", it.workType.name).put("stageKey", it.stageKey)
+                .put("workItemId", it.workItemId).toString() },
             afterJson = JSONObject().put("locationId", newAssignment.locationId)
-                .put("workType", newAssignment.workType.name).put("stageKey", newAssignment.stageKey).toString(),
+                .put("workType", newAssignment.workType.name).put("stageKey", newAssignment.stageKey)
+                .put("workItemId", newAssignment.workItemId).toString(),
             note = "Previous task remains incomplete unless separately confirmed"
         ))
         return newId

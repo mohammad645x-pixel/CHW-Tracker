@@ -16,7 +16,7 @@ object ChwDatabaseProvider {
             context.applicationContext,
             ChwAppDatabase::class.java,
             DATABASE_NAME
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
     }
 
     private const val DATABASE_NAME = "chw_tracker.db"

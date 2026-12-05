@@ -26,19 +26,7 @@ jobs:
         run: gradle --no-daemon assembleDebug
       - name: Run unit tests
         run: gradle --no-daemon testDebugUnitTest
-      - name: Run Android migration instrumentation tests
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
-        with:
-          api-level: 30
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          emulator-boot-timeout: 600
-          disable-animations: true
-          script: gradle --no-daemon connectedDebugAndroidTest
+      # Migration regression coverage runs under Robolectric in testDebugUnitTest.
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4

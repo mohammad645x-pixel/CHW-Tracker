@@ -96,7 +96,7 @@ fun ReportsScreen(dao: ChwDao) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
         Text("Reports", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Generate PDF reports from saved project records. No sample or placeholder records are added.",
+            "Generate PDF reports from saved project records. No sample or placeholder records are added. Date range applies to historical reports; Daily uses its selected date and Location shows a current snapshot.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -200,6 +200,13 @@ private suspend fun buildReportLines(
         val localDate = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
         return !localDate.isBefore(rangeStart) && !localDate.isAfter(rangeEnd)
     }
+    fun overlapsRange(startedAt: Long, endedAt: Long?): Boolean {
+        val start = Instant.ofEpochMilli(startedAt).atZone(ZoneId.systemDefault()).toLocalDate()
+        val end = endedAt?.let {
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate()
+        }
+        return !start.isAfter(rangeEnd) && (end == null || !end.isBefore(rangeStart))
+    }
     fun matches(value: String?, query: String): Boolean =
         query.isBlank() || value?.contains(query.trim(), ignoreCase = true) == true
     val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply {
@@ -236,7 +243,7 @@ private suspend fun buildReportLines(
         ReportKind.WORKER -> {
             val workers = dao.getAllWorkersForReport()
             val teams = dao.getTeamMovementHistory(Int.MAX_VALUE)
-                .filter { inRange(it.startedAt) || (it.endedAt?.let(::inRange) == true) }
+                .filter { overlapsRange(it.startedAt, it.endedAt) }
                 .filter { matches(it.teamName, teamFilter) }
             val assignments = dao.getAssignmentMovementHistory(Int.MAX_VALUE)
                 .filter { inRange(it.startedAt) || (it.endedAt?.let(::inRange) == true) }

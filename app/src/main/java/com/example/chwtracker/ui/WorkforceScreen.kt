@@ -724,7 +724,8 @@ private fun DailyPlanningPanel(
                     locationId = assignment.locationId,
                     workType = assignment.workType,
                     stageKey = assignment.stageKey,
-                    workers = dao.getPlannedWorkers(assignment.id).map { PlannedWorkerPosition(it.workerId, it.isVacantPosition) }
+                    workers = dao.getPlannedWorkers(assignment.id).map { PlannedWorkerPosition(it.workerId, it.isVacantPosition) },
+                    workItemId = assignment.workItemId
                 )
             }
             selectedLocationId = selectedLocationId?.takeIf { id -> locations.any { it.id == id } } ?: locations.firstOrNull()?.id
@@ -794,7 +795,7 @@ private fun DailyPlanningPanel(
                                         }
                                         PlannedWorkerPosition(position.workerId, status == AttendanceStatus.ABSENT)
                                     }
-                                    PlannedAssignmentDraft(assignment.locationId, assignment.workType, assignment.stageKey, positions)
+                                    PlannedAssignmentDraft(assignment.locationId, assignment.workType, assignment.stageKey, positions, assignment.workItemId)
                                 }
                                 drafts = originalDrafts
                             } catch (e: Exception) {
@@ -813,7 +814,7 @@ private fun DailyPlanningPanel(
                 Text("These stages remain In Progress or On Hold. Add them to this plan, then choose workers manually.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 carryForwardStages.forEach { stage ->
-                    val alreadyAdded = drafts.any { it.locationId == stage.locationId && it.workType == stage.workType && it.stageKey == stage.stageKey }
+                    val alreadyAdded = drafts.any { it.workItemId == stage.workItemId && it.stageKey == stage.stageKey }
                     Card {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stage.locationName, style = MaterialTheme.typography.titleSmall)
@@ -822,7 +823,7 @@ private fun DailyPlanningPanel(
                             OutlinedButton(
                                 enabled = !loading && plan?.finalizedAt == null && !alreadyAdded,
                                 onClick = {
-                                    drafts = drafts + PlannedAssignmentDraft(stage.locationId, stage.workType, stage.stageKey, emptyList())
+                                    drafts = drafts + PlannedAssignmentDraft(stage.locationId, stage.workType, stage.stageKey, emptyList(), stage.workItemId)
                                     selectedLocationId = stage.locationId
                                     workType = stage.workType
                                     stageKey = stage.stageKey

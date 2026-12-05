@@ -180,12 +180,12 @@ private suspend fun buildReportLines(dao: ChwDao, kind: ReportKind, date: String
             }
         }
         ReportKind.WORKER -> {
-            val workers = dao.getActiveWorkers()
+            val workers = dao.getAllWorkersForReport()
             val teams = dao.getTeamMovementHistory(1000)
             val assignments = dao.getAssignmentMovementHistory(2000)
             buildList {
                 add("Worker register and movement history")
-                add("Active workers: ${workers.size}")
+                add("Workers including archived records: ${workers.size}")
                 add("")
                 workers.forEach { worker ->
                     add("${worker.workerCode} | ${worker.fullName} | ${worker.jobTitle}")
@@ -199,15 +199,15 @@ private suspend fun buildReportLines(dao: ChwDao, kind: ReportKind, date: String
             }
         }
         ReportKind.TEAM -> {
-            val teams = dao.getActiveTeams()
+            val teams = dao.getAllTeamsForReport()
             val movements = dao.getTeamMovementHistory(2000)
             buildList {
                 add("Team register and membership movement history")
-                add("Active teams: ${teams.size}")
+                add("Teams including archived records: ${teams.size}")
                 add("")
                 teams.forEach { team ->
                     add("TEAM: ${team.name}")
-                    val members = movements.filter { it.teamName == team.name }
+                    val members = movements.filter { it.teamId == team.id }
                     if (members.isEmpty()) add("  No membership history found.")
                     members.forEach {
                         add("  ${it.workerCode} | ${it.workerName} | ${time(it.startedAt)} to ${time(it.endedAt)}")

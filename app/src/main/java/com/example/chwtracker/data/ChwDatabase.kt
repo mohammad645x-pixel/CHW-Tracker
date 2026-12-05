@@ -2000,6 +2000,9 @@ abstract class ChwDao {
     @Query("SELECT * FROM worker_assignments WHERE endedAt IS NULL ORDER BY startedAt, id")
     protected abstract suspend fun getAllActiveAssignments(): List<WorkerAssignmentEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM activity_events WHERE eventType = 'WORKDAY_ENDED' AND relatedType = 'WORKDAY' AND afterJson = :dateJson)")
+    protected abstract suspend fun hasWorkdayEndEvent(dateJson: String): Boolean
+
     /**
      * Closes the current day's active workforce assignments without completing any work stage.
      * All changes and activity events are committed atomically; history remains available.
@@ -2011,6 +2014,8 @@ abstract class ChwDao {
         val localEndDate = java.time.Instant.ofEpochMilli(endedAt)
             .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
         require(localEndDate == workDate) { "End time must belong to the selected work date" }
+        val workdayDateJson = JSONObject().put("date", workDate).toString()
+        check(!hasWorkdayEndEvent(workdayDateJson)) { "This workday has already been closed" }
 
         var closedAssignments = 0
         val groups = getActiveWorkGroups()
@@ -2085,6 +2090,7 @@ abstract class ChwDao {
             eventType = "WORKDAY_ENDED",
             occurredAt = endedAt,
             relatedType = "WORKDAY",
+            afterJson = workdayDateJson,
             note = "Closed $closedAssignments active worker assignments for $workDate; work stages were not auto-completed"
         ))
         return closedAssignments

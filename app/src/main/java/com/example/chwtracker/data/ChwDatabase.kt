@@ -262,6 +262,7 @@ data class TeamMovementHistoryRow(
     val workerId: Long,
     val workerName: String,
     val workerCode: String,
+    val teamId: Long,
     val teamName: String,
     val startedAt: Long,
     val endedAt: Long?,
@@ -1403,10 +1404,11 @@ abstract class ChwDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) protected abstract suspend fun insertAssignmentInternal(assignment: WorkerAssignmentEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertActivityEvent(event: ActivityEventEntity): Long
     @Query("SELECT * FROM workers WHERE archivedAt IS NULL ORDER BY fullName COLLATE NOCASE") abstract suspend fun getActiveWorkers(): List<WorkerEntity>
+    @Query("SELECT * FROM workers ORDER BY fullName COLLATE NOCASE") abstract suspend fun getAllWorkersForReport(): List<WorkerEntity>
     @Query("""
         SELECT tm.id AS membershipId, tm.workerId AS workerId,
                w.fullName AS workerName, w.workerCode AS workerCode,
-               t.name AS teamName, tm.startedAt AS startedAt, tm.endedAt AS endedAt,
+               tm.teamId AS teamId, t.name AS teamName, tm.startedAt AS startedAt, tm.endedAt AS endedAt,
                (
                    SELECT oldTeam.name
                    FROM team_memberships previous

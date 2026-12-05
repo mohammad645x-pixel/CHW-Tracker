@@ -65,3 +65,14 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_project_import_identities_normalizedProjectCode ON project_import_identities(normalizedProjectCode)")
     }
 }
+
+
+/** Links planned tasks and worker assignments to an exact Pipe/FCU work scope. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL("ALTER TABLE planned_assignments ADD COLUMN workItemId INTEGER REFERENCES work_items(id) ON UPDATE NO ACTION ON DELETE RESTRICT")
+        database.execSQL("CREATE INDEX IF NOT EXISTS index_planned_assignments_workItemId ON planned_assignments(workItemId)")
+        database.execSQL("ALTER TABLE worker_assignments ADD COLUMN workItemId INTEGER REFERENCES work_items(id) ON UPDATE NO ACTION ON DELETE RESTRICT")
+        database.execSQL("CREATE INDEX IF NOT EXISTS index_worker_assignments_workItemId ON worker_assignments(workItemId)")
+    }
+}

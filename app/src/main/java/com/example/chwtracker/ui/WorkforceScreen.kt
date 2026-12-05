@@ -41,6 +41,7 @@ import com.example.chwtracker.data.DailyPlanEntity
 import com.example.chwtracker.data.PlannedAssignmentDraft
 import com.example.chwtracker.data.PlannedAssignmentEntity
 import com.example.chwtracker.data.PlannedWorkerPosition
+import com.example.chwtracker.data.CarryForwardStageRow
 import com.example.chwtracker.data.WorkTrackingRepository
 import com.example.chwtracker.data.TeamMovementHistoryRow
 import com.example.chwtracker.data.AssignmentMovementHistoryRow
@@ -599,6 +600,7 @@ private fun WorkGroupAssignmentPanel(
     LaunchedEffect(Unit) {
         try {
             locations = dao.getAssignableLocations()
+            carryForwardStages = dao.getCarryForwardStages()
             if (selectedLocationId == null) selectedLocationId = locations.firstOrNull()?.id
         } catch (e: Exception) { error = e.message ?: "Unable to load work locations" }
     }
@@ -697,6 +699,7 @@ private fun DailyPlanningPanel(
     var plan by remember { mutableStateOf<DailyPlanEntity?>(null) }
     var drafts by remember { mutableStateOf<List<PlannedAssignmentDraft>>(emptyList()) }
     var storedAssignments by remember { mutableStateOf<List<PlannedAssignmentEntity>>(emptyList()) }
+    var carryForwardStages by remember { mutableStateOf<List<CarryForwardStageRow>>(emptyList()) }
     var selectedLocationId by remember { mutableStateOf<Long?>(null) }
     var workType by remember { mutableStateOf(WorkType.PIPE) }
     var stageKey by remember { mutableStateOf(WorkTrackingRepository.PIPE_STAGES.first()) }
@@ -803,6 +806,32 @@ private fun DailyPlanningPanel(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Load original plan and reconcile attendance") }
+            }
+
+            if (kind == PlanKind.ORIGINAL && carryForwardStages.isNotEmpty()) {
+                Text("Unfinished work to carry forward", style = MaterialTheme.typography.titleMedium)
+                Text("These stages remain In Progress or On Hold. Add them to this plan, then choose workers manually.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                carryForwardStages.forEach { stage ->
+                    val alreadyAdded = drafts.any { it.locationId == stage.locationId && it.workType == stage.workType && it.stageKey == stage.stageKey }
+                    Card {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stage.locationName, style = MaterialTheme.typography.titleSmall)
+                            Text("${stage.scopeName} • ${stage.workType.name} • ${stage.stageKey}", style = MaterialTheme.typography.bodySmall)
+                            Text("Current status: ${stage.status.name.replace('_', ' ')}", color = if (stage.status == com.example.chwtracker.data.ExecutionStatus.ON_HOLD) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                            OutlinedButton(
+                                enabled = !loading && plan?.finalizedAt == null && !alreadyAdded,
+                                onClick = {
+                                    drafts = drafts + PlannedAssignmentDraft(stage.locationId, stage.workType, stage.stageKey, emptyList())
+                                    selectedLocationId = stage.locationId
+                                    workType = stage.workType
+                                    stageKey = stage.stageKey
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (alreadyAdded) "Already in this plan" else "Add to plan — assign workers later") }
+                        }
+                    }
+                }
             }
 
             Text("Add a planned task", style = MaterialTheme.typography.titleMedium)

@@ -11,7 +11,6 @@ android {
         applicationId = "com.example.chwtracker"
         minSdk = 26
         targetSdk = 35
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
         versionName = "1.0.0-rebuild"
     }
@@ -27,7 +26,6 @@ ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
-    androidTestImplementation(composeBom)
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
@@ -41,8 +39,6 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
     testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test:core:1.6.1")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.sqlite:sqlite-framework:2.4.0")
+    testImplementation("androidx.sqlite:sqlite-framework:2.4.0")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }

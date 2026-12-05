@@ -53,6 +53,11 @@ fun ReportsScreen(dao: ChwDao) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var reportDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var fromDate by remember { mutableStateOf(LocalDate.now().withDayOfMonth(1).toString()) }
+    var toDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var workerFilter by remember { mutableStateOf("") }
+    var teamFilter by remember { mutableStateOf("") }
+    var locationFilter by remember { mutableStateOf("") }
     var pendingKind by remember { mutableStateOf<ReportKind?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -70,7 +75,7 @@ fun ReportsScreen(dao: ChwDao) {
                 status = null
                 try {
                     val lines = withContext(Dispatchers.IO) {
-                        buildReportLines(dao, kind, reportDate)
+                        buildReportLines(dao, kind, reportDate, fromDate, toDate, workerFilter, teamFilter, locationFilter)
                     }
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri, "w")?.use { output ->
@@ -98,8 +103,35 @@ fun ReportsScreen(dao: ChwDao) {
         OutlinedTextField(
             value = reportDate,
             onValueChange = { reportDate = it },
-            label = { Text("Report date (YYYY-MM-DD)") },
+            label = { Text("Daily report date (YYYY-MM-DD)") },
             singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = fromDate, onValueChange = { fromDate = it },
+                label = { Text("From date") }, singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = toDate, onValueChange = { toDate = it },
+                label = { Text("To date") }, singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        OutlinedTextField(
+            value = workerFilter, onValueChange = { workerFilter = it },
+            label = { Text("Worker filter (name or ID)") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = teamFilter, onValueChange = { teamFilter = it },
+            label = { Text("Team filter") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = locationFilter, onValueChange = { locationFilter = it },
+            label = { Text("Location filter") }, singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         ReportKind.entries.forEach { kind ->
@@ -121,10 +153,13 @@ fun ReportsScreen(dao: ChwDao) {
                         onClick = {
                             try {
                                 LocalDate.parse(reportDate)
+                                val start = LocalDate.parse(fromDate)
+                                val end = LocalDate.parse(toDate)
+                                require(!end.isBefore(start)) { "End date must be on or after start date." }
                                 pendingKind = kind
                                 createPdf.launch("${kind.filePrefix}-${reportDate}.pdf")
                             } catch (_: Exception) {
-                                status = "Enter a valid date in YYYY-MM-DD format."
+                                status = "Enter valid dates (YYYY-MM-DD) and ensure To date is not before From date."
                             }
                         }
                     ) { Text("Export PDF") }
@@ -149,7 +184,24 @@ private fun reportDescription(kind: ReportKind): String = when (kind) {
     ReportKind.HANDOVER -> "Consultant submissions, decisions and notes"
 }
 
-private suspend fun buildReportLines(dao: ChwDao, kind: ReportKind, date: String): List<String> {
+private suspend fun buildReportLines(
+    dao: ChwDao,
+    kind: ReportKind,
+    date: String,
+    fromDate: String,
+    toDate: String,
+    workerFilter: String,
+    teamFilter: String,
+    locationFilter: String
+): List<String> {
+    val rangeStart = LocalDate.parse(fromDate)
+    val rangeEnd = LocalDate.parse(toDate)
+    fun inRange(timestamp: Long): Boolean {
+        val localDate = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+        return !localDate.isBefore(rangeStart) && !localDate.isAfter(rangeEnd)
+    }
+    fun matches(value: String?, query: String): Boolean =
+        query.isBlank() || value?.contains(query.trim(), ignoreCase = true) == true
     val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply {
         timeZone = TimeZone.getDefault()
     }
@@ -161,13 +213,15 @@ private suspend fun buildReportLines(dao: ChwDao, kind: ReportKind, date: String
             val attendance = dao.getAttendanceForDate(date).associateBy { it.workerId }
             val movements = dao.getAssignmentMovementHistory(Int.MAX_VALUE)
                 .filter { Instant.ofEpochMilli(it.startedAt).atZone(ZoneId.systemDefault()).toLocalDate().toString() == date }
+                .filter { matches(it.workerCode, workerFilter) || matches(it.workerName, workerFilter) }
+                .filter { matches(it.locationName, locationFilter) }
             buildList {
                 add("Attendance date: $date")
                 add("Active workers in register: ${workers.size}")
                 add("Attendance records: ${attendance.size}")
                 add("")
                 add("WORKER ATTENDANCE")
-                workers.forEach { worker ->
+                workers.filter { matches(it.workerCode, workerFilter) || matches(it.fullName, workerFilter) }.forEach { worker ->
                     val status = attendance[worker.id]?.status?.name ?: "NOT RECORDED"
                     add("${worker.workerCode} | ${worker.fullName} | ${worker.jobTitle} | $status")
                 }
@@ -182,12 +236,19 @@ private suspend fun buildReportLines(dao: ChwDao, kind: ReportKind, date: String
         ReportKind.WORKER -> {
             val workers = dao.getAllWorkersForReport()
             val teams = dao.getTeamMovementHistory(Int.MAX_VALUE)
+                .filter { inRange(it.startedAt) || (it.endedAt?.let(::inRange) == true) }
+                .filter { matches(it.teamName, teamFilter) }
             val assignments = dao.getAssignmentMovementHistory(Int.MAX_VALUE)
+                .filter { inRange(it.startedAt) || (it.endedAt?.let(::inRange) == true) }
+                .filter { matches(it.locationName, locationFilter) }
+            val selectedWorkerIds = workers.filter { matches(it.workerCode, workerFilter) || matches(it.fullName, workerFilter) }
+                .map { it.id }.toSet()
+            val teamWorkerIds = if (teamFilter.isBlank()) null else teams.map { it.workerId }.toSet()
             buildList {
                 add("Worker register and movement history")
                 add("Workers including archived records: ${workers.size}")
                 add("")
-                workers.forEach { worker ->
+                workers.filter { it.id in selectedWorkerIds && (teamWorkerIds == null || it.id in teamWorkerIds) }.forEach { worker ->
                     add("${worker.workerCode} | ${worker.fullName} | ${worker.jobTitle}")
                     teams.filter { it.workerId == worker.id }.forEach {
                         add("  TEAM: ${it.teamName} | ${time(it.startedAt)} to ${time(it.endedAt)}")
@@ -201,11 +262,13 @@ private suspend fun buildReportLines(dao: ChwDao, kind: ReportKind, date: String
         ReportKind.TEAM -> {
             val teams = dao.getAllTeamsForReport()
             val movements = dao.getTeamMovementHistory(Int.MAX_VALUE)
+                .filter { inRange(it.startedAt) || (it.endedAt?.let(::inRange) == true) }
+                .filter { matches(it.workerCode, workerFilter) || matches(it.workerName, workerFilter) }
             buildList {
                 add("Team register and membership movement history")
                 add("Teams including archived records: ${teams.size}")
                 add("")
-                teams.forEach { team ->
+                teams.filter { matches(it.name, teamFilter) }.forEach { team ->
                     add("TEAM: ${team.name}")
                     val members = movements.filter { it.teamId == team.id }
                     if (members.isEmpty()) add("  No membership history found.")
@@ -217,6 +280,7 @@ private suspend fun buildReportLines(dao: ChwDao, kind: ReportKind, date: String
         }
         ReportKind.LOCATION -> {
             val rows = dao.getCarryForwardStages()
+                .filter { matches(it.locationName, locationFilter) || matches(it.scopeName, locationFilter) }
             buildList {
                 add("Unfinished work by location and independent work scope")
                 add("Open stages: ${rows.size}")
@@ -229,6 +293,8 @@ private suspend fun buildReportLines(dao: ChwDao, kind: ReportKind, date: String
         }
         ReportKind.HANDOVER -> {
             val rows = dao.getHandoverReportRows()
+                .filter { inRange(it.submittedAt) }
+                .filter { matches(it.locationName, locationFilter) || matches(it.scopeName, locationFilter) }
             buildList {
                 add("Consultant handover history")
                 add("Total handover records: ${rows.size}")

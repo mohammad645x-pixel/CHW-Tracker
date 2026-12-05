@@ -33,7 +33,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -158,7 +160,7 @@ private suspend fun buildReportLines(dao: ChwDao, kind: ReportKind, date: String
             val workers = dao.getActiveWorkers()
             val attendance = dao.getAttendanceForDate(date).associateBy { it.workerId }
             val movements = dao.getAssignmentMovementHistory(500)
-                .filter { LocalDate.ofEpochDay(it.startedAt / 86_400_000L).toString() == date }
+                .filter { Instant.ofEpochMilli(it.startedAt).atZone(ZoneId.systemDefault()).toLocalDate().toString() == date }
             buildList {
                 add("Attendance date: $date")
                 add("Active workers in register: ${workers.size}")

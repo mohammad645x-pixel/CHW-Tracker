@@ -600,7 +600,6 @@ private fun WorkGroupAssignmentPanel(
     LaunchedEffect(Unit) {
         try {
             locations = dao.getAssignableLocations()
-            carryForwardStages = dao.getCarryForwardStages()
             if (selectedLocationId == null) selectedLocationId = locations.firstOrNull()?.id
         } catch (e: Exception) { error = e.message ?: "Unable to load work locations" }
     }
@@ -715,6 +714,7 @@ private fun DailyPlanningPanel(
         loading = true
         try {
             locations = dao.getAssignableLocations()
+            carryForwardStages = dao.getCarryForwardStages()
             attendance = dao.getAttendanceForDate(planDate).associate { it.workerId to it.status }
             plan = dao.getDailyPlan(planDate, kind)
             val existing = plan
@@ -818,7 +818,7 @@ private fun DailyPlanningPanel(
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stage.locationName, style = MaterialTheme.typography.titleSmall)
                             Text("${stage.scopeName} • ${stage.workType.name} • ${stage.stageKey}", style = MaterialTheme.typography.bodySmall)
-                            Text("Current status: ${stage.statusSummary.replace(',', ' / ').replace('_', ' ')}", color = if ("ON_HOLD" in stage.statusSummary) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                            Text("Current status: ${stage.statusSummary.replace(",", " / ").replace("_", " ")}", color = if ("ON_HOLD" in stage.statusSummary) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                             OutlinedButton(
                                 enabled = !loading && plan?.finalizedAt == null && !alreadyAdded,
                                 onClick = {

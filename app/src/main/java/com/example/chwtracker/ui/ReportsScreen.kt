@@ -79,7 +79,11 @@ fun ReportsScreen(dao: ChwDao) {
                     }
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri, "w")?.use { output ->
-                            val dateLabel = if (kind == ReportKind.DAILY) reportDate else "$fromDate to $toDate"
+                            val dateLabel = when (kind) {
+                            ReportKind.DAILY -> reportDate
+                            ReportKind.LOCATION -> "Current snapshot"
+                            else -> "$fromDate to $toDate"
+                        }
                         renderReportPdf(kind.title, dateLabel, lines, output)
                         } ?: error("Unable to open the selected document.")
                     }
@@ -154,11 +158,17 @@ fun ReportsScreen(dao: ChwDao) {
                         onClick = {
                             try {
                                 LocalDate.parse(reportDate)
-                                val start = LocalDate.parse(fromDate)
-                                val end = LocalDate.parse(toDate)
-                                require(!end.isBefore(start)) { "End date must be on or after start date." }
+                                if (kind == ReportKind.WORKER || kind == ReportKind.TEAM || kind == ReportKind.HANDOVER) {
+                                    val start = LocalDate.parse(fromDate)
+                                    val end = LocalDate.parse(toDate)
+                                    require(!end.isBefore(start)) { "End date must be on or after start date." }
+                                }
                                 pendingKind = kind
-                                val fileDate = if (kind == ReportKind.DAILY) reportDate else "${fromDate}_to_${toDate}"
+                                val fileDate = when (kind) {
+                                    ReportKind.DAILY -> reportDate
+                                    ReportKind.LOCATION -> "Current-Snapshot"
+                                    else -> "${fromDate}_to_${toDate}"
+                                }
                                 createPdf.launch("${kind.filePrefix}-${fileDate}.pdf")
                             } catch (_: Exception) {
                                 status = "Enter valid dates (YYYY-MM-DD) and ensure To date is not before From date."
@@ -196,8 +206,9 @@ private suspend fun buildReportLines(
     teamFilter: String,
     locationFilter: String
 ): List<String> {
-    val rangeStart = LocalDate.parse(fromDate)
-    val rangeEnd = LocalDate.parse(toDate)
+    val usesDateRange = kind == ReportKind.WORKER || kind == ReportKind.TEAM || kind == ReportKind.HANDOVER
+    val rangeStart = if (usesDateRange) LocalDate.parse(fromDate) else LocalDate.MIN
+    val rangeEnd = if (usesDateRange) LocalDate.parse(toDate) else LocalDate.MAX
     fun inRange(timestamp: Long): Boolean {
         val localDate = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
         return !localDate.isBefore(rangeStart) && !localDate.isAfter(rangeEnd)

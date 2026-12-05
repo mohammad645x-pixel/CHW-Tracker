@@ -245,7 +245,7 @@ data class CarryForwardStageRow(
     val locationName: String,
     val workType: WorkType,
     val stageKey: String,
-    val status: ExecutionStatus,
+    val statusSummary: String,
     val scopeName: String
 )
 data class HandoverAlertRow(
@@ -827,15 +827,16 @@ abstract class ChwDao {
                l.displayName AS locationName,
                wi.workType AS workType,
                wse.stageKey AS stageKey,
-               wse.status AS status,
-               COALESCE(se.equipmentName, wi.scopeKey) AS scopeName
+               GROUP_CONCAT(DISTINCT wse.status) AS statusSummary,
+               GROUP_CONCAT(DISTINCT COALESCE(se.equipmentName, wi.scopeKey)) AS scopeName
         FROM work_stage_executions wse
         INNER JOIN work_items wi ON wi.id = wse.workItemId
         LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId
         INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END
         WHERE wse.status IN ('IN_PROGRESS', 'ON_HOLD')
           AND l.archivedAt IS NULL
-        ORDER BY wse.updatedAt DESC, l.displayName COLLATE NOCASE, wse.stageKey COLLATE NOCASE
+        GROUP BY locationId, l.displayName, wi.workType, wse.stageKey
+        ORDER BY MAX(wse.updatedAt) DESC, l.displayName COLLATE NOCASE, wse.stageKey COLLATE NOCASE
     """)
     abstract suspend fun getCarryForwardStages(): List<CarryForwardStageRow>
 

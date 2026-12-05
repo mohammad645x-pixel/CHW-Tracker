@@ -239,6 +239,15 @@ data class DashboardCounts(
 
 data class ReadyLocationAlertRow(val relatedId: Long, val message: String)
 data class OnHoldStageAlertRow(val relatedId: Long, val stageKey: String, val locationName: String)
+data class CarryForwardStageRow(
+    val stageExecutionId: Long,
+    val locationId: Long,
+    val locationName: String,
+    val workType: WorkType,
+    val stageKey: String,
+    val status: ExecutionStatus,
+    val scopeName: String
+)
 data class HandoverAlertRow(
     val relatedId: Long,
     val handoverKind: String,
@@ -812,6 +821,24 @@ abstract class ChwDao {
     @Query("SELECT * FROM work_stage_executions WHERE workItemId = :workItemId ORDER BY id")
     abstract suspend fun getWorkStages(workItemId: Long): List<WorkStageExecutionEntity>
 
+    @Query("""
+        SELECT wse.id AS stageExecutionId,
+               CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END AS locationId,
+               l.displayName AS locationName,
+               wi.workType AS workType,
+               wse.stageKey AS stageKey,
+               wse.status AS status,
+               COALESCE(se.equipmentName, wi.scopeKey) AS scopeName
+        FROM work_stage_executions wse
+        INNER JOIN work_items wi ON wi.id = wse.workItemId
+        LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId
+        INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END
+        WHERE wse.status IN ('IN_PROGRESS', 'ON_HOLD')
+          AND l.archivedAt IS NULL
+        ORDER BY wse.updatedAt DESC, l.displayName COLLATE NOCASE, wse.stageKey COLLATE NOCASE
+    """)
+    abstract suspend fun getCarryForwardStages(): List<CarryForwardStageRow>
+
     @Query("SELECT * FROM work_stage_executions WHERE workItemId = :workItemId AND stageKey = :stageKey LIMIT 1")
     abstract suspend fun findWorkStage(workItemId: Long, stageKey: String): WorkStageExecutionEntity?
 
@@ -1203,11 +1230,10 @@ abstract class ChwDao {
         com.example.chwtracker.domain.WorkforceRules.validateTimestamp(createdAt)
         require(assignments.isNotEmpty()) { "Add at least one planned work assignment" }
         val allWorkerIds = assignments.flatMap { it.workers.map(PlannedWorkerPosition::workerId) }
-        require(allWorkerIds.isNotEmpty()) { "Each plan must include at least one worker position" }
+        // A plan may contain an unstaffed carry-forward task; the supervisor assigns workers later.
         require(allWorkerIds.distinct().size == allWorkerIds.size) { "A worker can appear only once in a daily plan" }
 
         assignments.forEach { draft ->
-            require(draft.workers.isNotEmpty()) { "Each planned task needs at least one worker position" }
             val location = checkNotNull(getLocation(draft.locationId)) { "A planned location no longer exists" }
             check(location.archivedAt == null && location.type in setOf(LocationType.ZONE, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
                 "Choose an active Part/Zone, Apartment or Townhouse"

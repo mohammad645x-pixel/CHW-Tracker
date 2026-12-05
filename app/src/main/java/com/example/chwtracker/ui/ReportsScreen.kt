@@ -79,7 +79,8 @@ fun ReportsScreen(dao: ChwDao) {
                     }
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri, "w")?.use { output ->
-                            renderReportPdf(kind.title, reportDate, lines, output)
+                            val dateLabel = if (kind == ReportKind.DAILY) reportDate else "$fromDate to $toDate"
+                        renderReportPdf(kind.title, dateLabel, lines, output)
                         } ?: error("Unable to open the selected document.")
                     }
                     status = "${kind.title} exported successfully."
@@ -157,7 +158,8 @@ fun ReportsScreen(dao: ChwDao) {
                                 val end = LocalDate.parse(toDate)
                                 require(!end.isBefore(start)) { "End date must be on or after start date." }
                                 pendingKind = kind
-                                createPdf.launch("${kind.filePrefix}-${reportDate}.pdf")
+                                val fileDate = if (kind == ReportKind.DAILY) reportDate else "${fromDate}_to_${toDate}"
+                                createPdf.launch("${kind.filePrefix}-${fileDate}.pdf")
                             } catch (_: Exception) {
                                 status = "Enter valid dates (YYYY-MM-DD) and ensure To date is not before From date."
                             }

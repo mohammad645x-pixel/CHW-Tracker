@@ -1632,6 +1632,9 @@ abstract class ChwDao {
     @Query("SELECT * FROM teams WHERE archivedAt IS NULL ORDER BY name COLLATE NOCASE")
     abstract suspend fun getActiveTeams(): List<TeamEntity>
 
+    @Query("SELECT * FROM teams ORDER BY name COLLATE NOCASE")
+    abstract suspend fun getAllTeamsForReport(): List<TeamEntity>
+
     @Query("SELECT * FROM team_memberships WHERE teamId = :teamId AND endedAt IS NULL ORDER BY startedAt")
     abstract suspend fun getActiveTeamMembers(teamId: Long): List<TeamMembershipEntity>
 

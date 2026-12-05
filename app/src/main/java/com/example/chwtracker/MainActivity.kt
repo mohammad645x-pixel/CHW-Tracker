@@ -22,6 +22,7 @@ import com.example.chwtracker.data.ChwDao
 import com.example.chwtracker.data.ChwDatabaseProvider
 import com.example.chwtracker.data.DashboardCounts
 import com.example.chwtracker.ui.WorkforceScreen
+import com.example.chwtracker.ui.ReportsScreen
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -97,6 +98,7 @@ private fun ChwTrackerApp() {
                         1 -> UnitsScreen(initialLocationId = pendingLocationId, onLocationConsumed = { pendingLocationId = null })
                         2 -> ServiceAreaScreen(initialLocationId = pendingLocationId, onLocationConsumed = { pendingLocationId = null })
                         3 -> WorkforceScreen()
+                        5 -> ReportsScreen(dao)
                         else -> ModulePlaceholder(destinations[selectedTab])
                     }
                 }

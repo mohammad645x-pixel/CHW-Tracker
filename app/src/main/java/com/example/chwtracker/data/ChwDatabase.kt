@@ -886,7 +886,9 @@ abstract class ChwDao {
 
     @Transaction
     open suspend fun setWorkStageStatus(workItemId: Long, stageKey: String, status: ExecutionStatus, changedAt: Long): Boolean {
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(changedAt)
         val current = checkNotNull(findWorkStage(workItemId, stageKey)) { "Work stage does not exist" }
+        check(changedAt >= current.updatedAt) { "Stage update time cannot precede its latest recorded change" }
         if (current.status == ExecutionStatus.COMPLETED && status != ExecutionStatus.COMPLETED) {
             throw IllegalStateException("Completed stages are historical records and cannot be reopened here")
         }
@@ -919,6 +921,25 @@ abstract class ChwDao {
         val startedAt = current.startedAt ?: if (status == ExecutionStatus.IN_PROGRESS || status == ExecutionStatus.COMPLETED) changedAt else null
         val completedAt = if (status == ExecutionStatus.COMPLETED) current.completedAt ?: changedAt else current.completedAt
         updateWorkStageExecution(current.copy(status = status, startedAt = startedAt, completedAt = completedAt, updatedAt = changedAt))
+        if (current.status != status) {
+            val eventLocationId = workItem.serviceEquipmentId
+                ?.let { getServiceEquipmentById(it)?.zoneLocationId }
+                ?: workItem.locationId
+            insertActivityEvent(ActivityEventEntity(
+                eventType = "WORK_STAGE_STATUS_CHANGED",
+                occurredAt = changedAt,
+                relatedType = "WORK_STAGE",
+                relatedId = current.id,
+                locationId = eventLocationId,
+                beforeJson = JSONObject().put("status", current.status.name)
+                    .put("startedAt", current.startedAt).put("completedAt", current.completedAt).toString(),
+                afterJson = JSONObject().put("status", status.name)
+                    .put("startedAt", startedAt).put("completedAt", completedAt)
+                    .put("workItemId", workItemId).put("workType", workItem.workType.name)
+                    .put("stageKey", stageKey).toString(),
+                note = "$stageKey changed from ${current.status.name} to ${status.name}"
+            ))
+        }
         return true
     }
 

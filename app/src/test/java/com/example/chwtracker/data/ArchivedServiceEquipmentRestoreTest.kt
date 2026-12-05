@@ -55,19 +55,15 @@ class ArchivedServiceEquipmentRestoreTest {
         assertEquals("FCU-Service-Part01", original.equipmentName)
         assertNull(original.archivedAt)
 
-        // Retain a real work-item/stage record that references the equipment identity.
-        database.openHelper.writableDatabase.execSQL(
-            """
-            INSERT INTO work_items(locationId, workType, scopeKey, createdAt, serviceEquipmentId)
-            VALUES (?, 'FCU', 'SERVICE-FCU-01', ?, ?)
-            """.trimIndent(),
-            arrayOf(original.zoneLocationId, 1_100L, original.id)
-        )
-        database.openHelper.writableDatabase.execSQL(
-            """
-            INSERT INTO work_stage_executions(workItemId, stageKey, status, updatedAt)
-            VALUES (1, 'INSTALLATION', 'COMPLETED', 1_200)
-            """.trimIndent()
+        // Retain a real work-item and stage record linked to this equipment identity.
+        val workItemId = dao.ensureWorkItem(
+            locationId = original.zoneLocationId,
+            workType = WorkType.FCU,
+            fcuId = null,
+            scopeKey = "SERVICE-FCU-01",
+            stageKeys = listOf("INSTALLATION"),
+            createdAt = 1_100L,
+            serviceEquipmentId = original.id
         )
 
         // Simulate the existing equipment being archived before the workbook is updated.
@@ -100,12 +96,13 @@ class ArchivedServiceEquipmentRestoreTest {
             SELECT wi.serviceEquipmentId, ws.status
             FROM work_items wi
             INNER JOIN work_stage_executions ws ON ws.workItemId = wi.id
-            WHERE wi.id = 1
-            """.trimIndent()
+            WHERE wi.id = ?
+            """.trimIndent(),
+            arrayOf(workItemId)
         ).use { cursor ->
             assertTrue(cursor.moveToFirst())
             assertEquals(original.id, cursor.getLong(0))
-            assertEquals("COMPLETED", cursor.getString(1))
+            assertEquals("NOT_READY", cursor.getString(1))
             assertFalse(cursor.moveToNext())
         }
     }

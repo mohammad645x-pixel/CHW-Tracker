@@ -1810,7 +1810,8 @@ abstract class ChwDao {
             eventType = "WORK_GROUP_ASSIGNED", occurredAt = startedAt,
             relatedType = "WORK_GROUP", relatedId = groupId, locationId = locationId,
             afterJson = JSONObject().put("name", cleanName).put("workerIds", workerIds)
-                .put("workType", workType.name).put("stageKey", stageKey.trim()).toString()
+                .put("workType", workType.name).put("stageKey", stageKey.trim())
+                .put("workItemId", workItemId).toString()
         ))
         return groupId
     }

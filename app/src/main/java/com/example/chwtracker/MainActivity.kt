@@ -111,6 +111,9 @@ private fun DashboardContent(dao: ChwDao, onAlertClick: (ActionAlertEntity) -> U
     var counts by remember { mutableStateOf<DashboardCounts?>(null) }
     var alerts by remember { mutableStateOf<List<ActionAlertEntity>>(emptyList()) }
     var events by remember { mutableStateOf<List<ActivityEventEntity>>(emptyList()) }
+    var showAllActivity by remember { mutableStateOf(false) }
+    var activityQuery by remember { mutableStateOf("") }
+    var expandedEventIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -124,7 +127,7 @@ private fun DashboardContent(dao: ChwDao, onAlertClick: (ActionAlertEntity) -> U
                 dao.syncActionAlerts(System.currentTimeMillis())
                 counts = dao.getDashboardCounts(today)
                 alerts = dao.getOpenActionAlerts(8)
-                events = dao.getRecentActivityEvents(8)
+                events = dao.getRecentActivityEvents(if (showAllActivity) 100 else 8)
             } catch (failure: Exception) {
                 error = failure.message ?: "Dashboard data could not be loaded"
             } finally {
@@ -133,7 +136,7 @@ private fun DashboardContent(dao: ChwDao, onAlertClick: (ActionAlertEntity) -> U
         }
     }
 
-    LaunchedEffect(dao, today) { refresh() }
+    LaunchedEffect(dao, today, showAllActivity) { refresh() }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -208,21 +211,70 @@ private fun DashboardContent(dao: ChwDao, onAlertClick: (ActionAlertEntity) -> U
             }
         }
 
-        Text("Recent activity", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        if (events.isEmpty()) {
-            Text("Activity will appear here as changes are recorded.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Activity log", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = {
+                showAllActivity = !showAllActivity
+                activityQuery = ""
+                expandedEventIds = emptySet()
+            }, enabled = !loading) { Text(if (showAllActivity) "Show recent" else "View all (100)") }
+        }
+        if (showAllActivity) {
+            OutlinedTextField(
+                value = activityQuery,
+                onValueChange = { activityQuery = it },
+                label = { Text("Search activity type, note or related record") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        val visibleEvents = events.filter { event ->
+            activityQuery.isBlank() ||
+                event.eventType.contains(activityQuery, ignoreCase = true) ||
+                event.note.orEmpty().contains(activityQuery, ignoreCase = true) ||
+                event.relatedType.orEmpty().contains(activityQuery, ignoreCase = true) ||
+                event.workerId?.toString()?.contains(activityQuery) == true ||
+                event.teamId?.toString()?.contains(activityQuery) == true ||
+                event.locationId?.toString()?.contains(activityQuery) == true
+        }
+        if (visibleEvents.isEmpty()) {
+            Text(if (events.isEmpty()) "Activity will appear here as changes are recorded." else "No activity matches this search.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            events.forEach { event ->
-                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            visibleEvents.forEach { event ->
+                val expanded = event.id in expandedEventIds
+                Card(
+                    onClick = {
+                        expandedEventIds = if (expanded) expandedEventIds - event.id else expandedEventIds + event.id
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.Top) {
                         Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(event.eventType.replace('_', ' '), fontWeight = FontWeight.SemiBold)
                             event.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                            Text("${formatDashboardTime(event.occurredAt)} · ${event.relatedType ?: "General"}",
+                            Text("${formatDashboardTime(event.occurredAt)} · ${event.relatedType ?: "General"} #${event.relatedId ?: "—"}",
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (expanded) {
+                                Divider()
+                                event.workerId?.let { Text("Worker ID: $it", style = MaterialTheme.typography.bodySmall) }
+                                event.teamId?.let { Text("Team ID: $it", style = MaterialTheme.typography.bodySmall) }
+                                event.locationId?.let { Text("Location ID: $it", style = MaterialTheme.typography.bodySmall) }
+                                event.beforeJson?.takeIf { it.isNotBlank() }?.let {
+                                    Text("Before: $it", style = MaterialTheme.typography.bodySmall)
+                                }
+                                event.afterJson?.takeIf { it.isNotBlank() }?.let {
+                                    Text("After: $it", style = MaterialTheme.typography.bodySmall)
+                                }
+                            } else {
+                                Text("Tap to view event details", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
+                        Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
                     }
                 }
             }

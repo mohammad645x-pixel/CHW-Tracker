@@ -159,7 +159,7 @@ private suspend fun buildReportLines(dao: ChwDao, kind: ReportKind, date: String
         ReportKind.DAILY -> {
             val workers = dao.getActiveWorkers()
             val attendance = dao.getAttendanceForDate(date).associateBy { it.workerId }
-            val movements = dao.getAssignmentMovementHistory(500)
+            val movements = dao.getAssignmentMovementHistory(Int.MAX_VALUE)
                 .filter { Instant.ofEpochMilli(it.startedAt).atZone(ZoneId.systemDefault()).toLocalDate().toString() == date }
             buildList {
                 add("Attendance date: $date")
@@ -181,8 +181,8 @@ private suspend fun buildReportLines(dao: ChwDao, kind: ReportKind, date: String
         }
         ReportKind.WORKER -> {
             val workers = dao.getAllWorkersForReport()
-            val teams = dao.getTeamMovementHistory(1000)
-            val assignments = dao.getAssignmentMovementHistory(2000)
+            val teams = dao.getTeamMovementHistory(Int.MAX_VALUE)
+            val assignments = dao.getAssignmentMovementHistory(Int.MAX_VALUE)
             buildList {
                 add("Worker register and movement history")
                 add("Workers including archived records: ${workers.size}")
@@ -200,7 +200,7 @@ private suspend fun buildReportLines(dao: ChwDao, kind: ReportKind, date: String
         }
         ReportKind.TEAM -> {
             val teams = dao.getAllTeamsForReport()
-            val movements = dao.getTeamMovementHistory(2000)
+            val movements = dao.getTeamMovementHistory(Int.MAX_VALUE)
             buildList {
                 add("Team register and membership movement history")
                 add("Teams including archived records: ${teams.size}")

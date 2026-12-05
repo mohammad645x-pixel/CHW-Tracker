@@ -83,6 +83,8 @@ fun WorkforceScreen() {
     var changeTeamMenu by remember { mutableStateOf(false) }
     var archivingWorker by remember { mutableStateOf<WorkerEntity?>(null) }
     var groupToClose by remember { mutableStateOf<WorkGroupEntity?>(null) }
+    var confirmEndWorkday by remember { mutableStateOf(false) }
+    var endWorkdayResult by remember { mutableStateOf<Int?>(null) }
     var selectedTeamId by remember { mutableStateOf<Long?>(null) }
     var teamName by remember { mutableStateOf("") }
     var workerCode by remember { mutableStateOf("") }
@@ -118,6 +120,24 @@ fun WorkforceScreen() {
         Text("Workforce", style = MaterialTheme.typography.headlineSmall)
         Text("Manage workers, primary teams and today's attendance", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Today: $today", style = MaterialTheme.typography.labelLarge)
+
+        Card {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("End of workday", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Close today's active worker assignments and temporary groups. Unfinished work stages remain In Progress or On Hold and are never marked Completed automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(enabled = !busy, onClick = { confirmEndWorkday = true }) {
+                    Text("End today's workday")
+                }
+                endWorkdayResult?.let { count ->
+                    Text("Workday closed. $count worker assignment(s) were ended; unfinished stages were preserved.",
+                        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
 
         Card {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -455,6 +475,34 @@ fun WorkforceScreen() {
                     }) { Text("Archive") }
                 },
                 dismissButton = { TextButton(enabled = !busy, onClick = { archivingWorker = null }) { Text("Cancel") } }
+            )
+        }
+        if (confirmEndWorkday) {
+            AlertDialog(
+                onDismissRequest = { if (!busy) confirmEndWorkday = false },
+                title = { Text("End today's workday?") },
+                text = {
+                    Text("All active assignments and temporary groups will be closed at the current time. No Pipe or FCU stage will be marked Completed. Workers can be assigned again on the next workday, and the full movement history will remain.")
+                },
+                confirmButton = {
+                    Button(enabled = !busy, onClick = {
+                        scope.launch {
+                            busy = true
+                            try {
+                                endWorkdayResult = dao.endWorkday(today, System.currentTimeMillis())
+                                confirmEndWorkday = false
+                                reload++
+                            } catch (e: Exception) {
+                                error = e.message ?: "Could not end today's workday"
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }) { Text(if (busy) "Closing…" else "Confirm end of day") }
+                },
+                dismissButton = {
+                    TextButton(enabled = !busy, onClick = { confirmEndWorkday = false }) { Text("Cancel") }
+                }
             )
         }
         groupToClose?.let { group ->

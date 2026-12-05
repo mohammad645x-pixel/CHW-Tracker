@@ -284,6 +284,17 @@ data class AssignmentMovementHistoryRow(
     val groupName: String?
 )
 
+data class HandoverReportRow(
+    val handoverId: Long,
+    val locationName: String,
+    val scopeName: String,
+    val kind: String,
+    val status: String,
+    val submittedAt: Long,
+    val decidedAt: Long?,
+    val notes: String?
+)
+
 data class ActionAlertCandidate(
     val alertType: String,
     val relatedType: String,
@@ -2064,6 +2075,20 @@ abstract class ChwDao {
         LIMIT 1
     """)
     abstract suspend fun getProjectNameForLocation(locationId: Long): String?
+
+    @Query("""
+        SELECT ch.id AS handoverId, l.displayName AS locationName,
+               COALESCE(se.equipmentName, uf.label, wi.scopeKey) AS scopeName,
+               ch.kind AS kind, ch.status AS status, ch.submittedAt AS submittedAt,
+               ch.decidedAt AS decidedAt, ch.notes AS notes
+        FROM consultant_handovers ch
+        INNER JOIN work_items wi ON wi.id = ch.workItemId
+        LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId
+        LEFT JOIN unit_fcus uf ON uf.id = wi.fcuId
+        INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END
+        ORDER BY ch.submittedAt DESC, ch.id DESC
+    """)
+    abstract suspend fun getHandoverReportRows(): List<HandoverReportRow>
 
     @Query("SELECT * FROM action_alerts WHERE resolvedAt IS NULL ORDER BY createdAt DESC LIMIT :limit")
     abstract suspend fun getOpenActionAlerts(limit: Int = 8): List<ActionAlertEntity>

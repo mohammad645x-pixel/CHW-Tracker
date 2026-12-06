@@ -51,6 +51,8 @@ private val destinations = listOf(
 private fun ChwTrackerApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var pendingLocationId by remember { mutableStateOf<Long?>(null) }
+    var selectedProjectId by remember { mutableStateOf<Long?>(null) }
+    var selectedProjectName by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val dao = remember(context) { ChwDatabaseProvider.get(context).chwDao() }
@@ -60,7 +62,7 @@ private fun ChwTrackerApp() {
                 TopAppBar(title = {
                     Column {
                         Text("CHW Tracker", fontWeight = FontWeight.Bold)
-                        Text("Site progress management", style = MaterialTheme.typography.labelSmall,
+                        Text(selectedProjectName?.let { "Project: $it" } ?: "Select a project to begin", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 })
@@ -85,7 +87,12 @@ private fun ChwTrackerApp() {
                 item { Spacer(Modifier.height(4.dp)) }
                 item {
                     when (selectedTab) {
-                        0 -> DashboardContent(dao) { alert ->
+                        0 -> DashboardContent(dao, onProjectSelected = { project ->
+                            selectedProjectId = project.id
+                            selectedProjectName = project.name
+                            pendingLocationId = null
+                            selectedTab = 1
+                        }) { alert ->
                             scope.launch {
                                 val locationId = dao.getActionAlertLocationId(alert.relatedType, alert.relatedId)
                                 val location = locationId?.let { dao.getLocation(it) }
@@ -95,8 +102,8 @@ private fun ChwTrackerApp() {
                                 }
                             }
                         }
-                        1 -> UnitsScreen(initialLocationId = pendingLocationId, onLocationConsumed = { pendingLocationId = null })
-                        2 -> ServiceAreaScreen(initialLocationId = pendingLocationId, onLocationConsumed = { pendingLocationId = null })
+                        1 -> UnitsScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
+                        2 -> ServiceAreaScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
                         3 -> WorkforceScreen()
                         5 -> ReportsScreen(dao)
                         else -> ModulePlaceholder(destinations[selectedTab])
@@ -109,7 +116,7 @@ private fun ChwTrackerApp() {
 }
 
 @Composable
-private fun DashboardContent(dao: ChwDao, onAlertClick: (ActionAlertEntity) -> Unit) {
+private fun DashboardContent(dao: ChwDao, onProjectSelected: (com.example.chwtracker.data.ProjectDirectoryRow) -> Unit, onAlertClick: (ActionAlertEntity) -> Unit) {
     var counts by remember { mutableStateOf<DashboardCounts?>(null) }
     var alerts by remember { mutableStateOf<List<ActionAlertEntity>>(emptyList()) }
     var events by remember { mutableStateOf<List<ActivityEventEntity>>(emptyList()) }
@@ -282,7 +289,7 @@ private fun DashboardContent(dao: ChwDao, onAlertClick: (ActionAlertEntity) -> U
             }
         }
         // Keep imported projects visible above the workbook import controls.
-        ProjectDirectoryPanel(dao)
+        ProjectDirectoryPanel(dao, onProjectSelected)
         ProjectImportPreviewPanel()
     }
 }

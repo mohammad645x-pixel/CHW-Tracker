@@ -50,6 +50,10 @@ private enum class ReportKind(val title: String, val filePrefix: String) {
 
 @Composable
 fun ReportsScreen(dao: ChwDao, projectId: Long?) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Text("Import & Export", style = MaterialTheme.typography.headlineSmall)
+        Text("Import project structure from Excel, or export project reports as PDF.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     ProjectImportPreviewPanel()
     if (projectId == null) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -107,7 +111,7 @@ fun ReportsScreen(dao: ChwDao, projectId: Long?) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        Text("Reports", style = MaterialTheme.typography.headlineSmall)
+        Text("PDF Reports", style = MaterialTheme.typography.headlineSmall)
         Text(
             "Generate PDF reports from saved project records. No sample or placeholder records are added. Date range applies to historical reports; Daily uses its selected date and Location shows a current snapshot.",
             style = MaterialTheme.typography.bodyMedium,

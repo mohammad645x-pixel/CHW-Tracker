@@ -1843,7 +1843,7 @@ abstract class ChwDao {
             "Transfer assignment must match the worker and transfer timestamp"
         }
         val targetLocation = checkNotNull(getLocation(newAssignment.locationId)) { "Target work location does not exist" }
-        check(targetLocation.archivedAt == null && targetLocation.type in setOf(LocationType.ZONE, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
+        check(targetLocation.archivedAt == null && targetLocation.type in setOf(LocationType.ZONE, LocationType.UNIT, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
             "Choose an active Part/Zone, Apartment or Townhouse"
         }
         val allowedStages = if (newAssignment.workType == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES else WorkTrackingRepository.FCU_STAGES

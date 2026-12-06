@@ -152,9 +152,11 @@ class ProjectScopedRepositoriesTest {
             ))
         }
 
+        val levelB = structure.addServiceLevel(b, ServiceLevelEntity(projectId = b, levelCode = "GF", levelName = "Ground"))
+        val zoneB = structure.addServiceZone(b, ServiceZoneEntity(projectId = b, serviceLevelId = levelB, zoneCode = "B-ZONE"))
         val stageB = WorkStageEntity(
             projectId = b, workCategory = "SERVICE", targetType = "SERVICE_ZONE",
-            targetId = 1, targetCode = "B-ZONE", stageOrder = 1,
+            targetId = zoneB, targetCode = "B-ZONE", stageOrder = 1,
             stageCode = "PIPE_SCOPE", stageTitle = "Pipe Scope", updatedAtMillis = 1
         )
         db.workStageDao().insertStages(listOf(stageB))
@@ -236,10 +238,55 @@ class ProjectScopedRepositoriesTest {
         assertFalse(db.peopleDao().ownsWorker(a, worker))
     }
 
+    @Test fun deletingTeamDetachesWorkersAndAssignmentsAndWritesAudit() = runBlocking {
+        val team = people.addTeam(a, TeamEntity(projectId = a, teamName = "Piping"))
+        val worker = people.addWorker(a, WorkerEntity(projectId = a, teamId = team, fullName = "Worker One", tradeRole = "Pipe Fitter", createdAtMillis = 10L))
+        val assignment = people.assignWorker(a, WorkerAssignmentEntity(projectId = a, workerId = worker, teamId = team, workCategory = "SERVICE", locationCode = "GF-ZONE-01", assignedDateCode = "2026-12-06", createdAtMillis = 20L))
+        people.deleteTeam(a, team, nowMillis = 900L)
+        assertFalse(db.peopleDao().ownsTeam(a, team))
+        assertTrue(db.peopleDao().ownsWorker(a, worker))
+        assertEquals(null, db.peopleDao().getWorker(a, worker)?.teamId)
+        assertEquals(null, db.peopleDao().getAssignment(a, assignment)?.teamId)
+        val log = db.activityLogDao().observeAllLogs(a).first().single { it.actionType == "TEAM_DELETE" }
+        assertEquals(team, log.affectedEntityId)
+        assertTrue(log.details.contains("detached 1 workers and 1 assignments"))
+    }
+
+    @Test fun deletingTeamRollsBackDetachmentWhenAuditInsertFails() = runBlocking {
+        val team = people.addTeam(a, TeamEntity(projectId = a, teamName = "Piping"))
+        val worker = people.addWorker(a, WorkerEntity(projectId = a, teamId = team, fullName = "Worker One", tradeRole = "Pipe Fitter", createdAtMillis = 10L))
+        val assignment = people.assignWorker(a, WorkerAssignmentEntity(projectId = a, workerId = worker, teamId = team, workCategory = "SERVICE", locationCode = "GF-ZONE-01", assignedDateCode = "2026-12-06", createdAtMillis = 20L))
+        db.openHelper.writableDatabase.execSQL("CREATE TRIGGER fail_team_delete_log BEFORE INSERT ON activity_logs WHEN NEW.actionType = 'TEAM_DELETE' BEGIN SELECT RAISE(ABORT, 'forced team audit failure'); END")
+        var failed = false
+        try { people.deleteTeam(a, team, nowMillis = 950L) } catch (_: Exception) { failed = true }
+        assertTrue(failed)
+        assertTrue(db.peopleDao().ownsTeam(a, team))
+        assertEquals(team, db.peopleDao().getWorker(a, worker)?.teamId)
+        assertEquals(team, db.peopleDao().getAssignment(a, assignment)?.teamId)
+        assertFalse(db.activityLogDao().observeAllLogs(a).first().any { it.actionType == "TEAM_DELETE" })
+    }
+
+    @Test fun stageTransitionsRejectMissingOrCrossProjectTargets() = runBlocking {
+        val levelB = structure.addServiceLevel(b, ServiceLevelEntity(projectId = b, levelCode = "GF", levelName = "Ground"))
+        val zoneB = structure.addServiceZone(b, ServiceZoneEntity(projectId = b, serviceLevelId = levelB, zoneCode = "B-ZONE"))
+        val invalid = WorkStageEntity(projectId = a, workCategory = "SERVICE", targetType = "SERVICE_ZONE", targetId = 404L, targetCode = "MISSING", stageOrder = 1, stageCode = "PIPE_SCOPE", stageTitle = "Pipe Scope", updatedAtMillis = 1L)
+        val foreign = invalid.copy(targetId = zoneB, targetCode = "B-ZONE")
+        db.workStageDao().insertStages(listOf(invalid, foreign))
+        val stages = db.workStageDao().observeStagesByProject(a).first()
+        val repository = WorkStageRepository(db)
+        stages.forEach { stage ->
+            var rejected = false
+            try { repository.transitionStage(a, stage.id, "READY", 980L) } catch (_: IllegalArgumentException) { rejected = true }
+            assertTrue("Invalid target must be rejected", rejected)
+            assertEquals("NOT_READY", db.workStageDao().getStage(a, stage.id)?.workStatus)
+        }
+    }
     @Test fun ordinaryStageTransitionsAreValidatedAndAudited() = runBlocking {
+        val level = structure.addServiceLevel(a, ServiceLevelEntity(projectId = a, levelCode = "GF", levelName = "Ground"))
+        val zone = structure.addServiceZone(a, ServiceZoneEntity(projectId = a, serviceLevelId = level, zoneCode = "GF-ZONE-01"))
         val stage = WorkStageEntity(
             projectId = a, workCategory = "SERVICE", targetType = "SERVICE_ZONE",
-            targetId = 404L, targetCode = "GF-ZONE-01", stageOrder = 1,
+            targetId = zone, targetCode = "GF-ZONE-01", stageOrder = 1,
             stageCode = "PIPE_SCOPE", stageTitle = "Pipe Scope", updatedAtMillis = 1L
         )
         db.workStageDao().insertStages(listOf(stage))

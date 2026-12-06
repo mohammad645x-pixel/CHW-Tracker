@@ -21,6 +21,7 @@ class WorkStageRepository(
         database.withTransaction {
             require(projectId > 0L && stageId > 0L)
             val stage = stages.getStage(projectId, stageId) ?: throw IllegalArgumentException("Stage not found in the selected project")
+            requireValidTarget(stage)
             val action = ALLOWED_TRANSITIONS[stage.workStatus]?.get(newStatus)
                 ?: throw IllegalArgumentException("Invalid stage transition: ${stage.workStatus} -> $newStatus")
             val changed = stages.transitionStageStatus(projectId, stageId, stage.workStatus, newStatus, nowMillis)
@@ -42,6 +43,7 @@ class WorkStageRepository(
         database.withTransaction {
             val stage = stages.getStage(projectId, stageId)
                 ?: throw IllegalArgumentException("Stage not found in the selected project")
+            requireValidTarget(stage)
 
             require(stage.workStatus == STATUS_COMPLETED) {
                 "Only a completed stage can be reopened"
@@ -76,6 +78,7 @@ class WorkStageRepository(
         database.withTransaction {
             val stage = stages.getStage(projectId, stageId)
                 ?: throw IllegalArgumentException("Stage not found in the selected project")
+            requireValidTarget(stage)
 
             require(stage.consultantStatus != STATUS_SUBMITTED &&
                 stage.consultantStatus != STATUS_APPROVED) {
@@ -129,6 +132,7 @@ class WorkStageRepository(
         database.withTransaction {
             val stage = stages.getStage(projectId, stageId)
                 ?: throw IllegalArgumentException("Stage not found in the selected project")
+            requireValidTarget(stage)
 
             require(stage.stageCode == PIPE_SCOPE_STAGE_CODE) {
                 "Only a Pipe Scope stage can approve Pipe Scope"
@@ -170,6 +174,17 @@ class WorkStageRepository(
         }
     }
 
+    private suspend fun requireValidTarget(stage: WorkStageEntity) {
+        require(stage.targetId > 0L) { "Work stage target ID must be positive" }
+        val valid = when (stage.targetType) {
+            TARGET_UNIT_FCU -> stage.workCategory == CATEGORY_RESIDENTIAL && structure.ownsUnitFcu(stage.projectId, stage.targetId)
+            TARGET_UNIT -> stage.workCategory == CATEGORY_RESIDENTIAL && structure.ownsUnit(stage.projectId, stage.targetId)
+            TARGET_SERVICE_ZONE -> stage.workCategory == CATEGORY_SERVICE && structure.ownsServiceZone(stage.projectId, stage.targetId)
+            TARGET_SERVICE_EQUIPMENT -> stage.workCategory == CATEGORY_SERVICE && structure.ownsServiceEquipment(stage.projectId, stage.targetId)
+            else -> false
+        }
+        require(valid) { "Work stage target ${stage.targetType}:${stage.targetId} does not exist in project ${stage.projectId} or does not match ${stage.workCategory}" }
+    }
     companion object {
         private const val STATUS_COMPLETED = "COMPLETED"
         private val ALLOWED_TRANSITIONS = mapOf(
@@ -183,6 +198,10 @@ class WorkStageRepository(
         private const val PIPE_SCOPE_STAGE_CODE = "PIPE_SCOPE"
         private const val TARGET_UNIT_FCU = "UNIT_FCU"
         private const val TARGET_SERVICE_EQUIPMENT = "SERVICE_EQUIPMENT"
+        private const val TARGET_SERVICE_ZONE = "SERVICE_ZONE"
+        private const val TARGET_UNIT = "UNIT"
+        private const val CATEGORY_RESIDENTIAL = "RESIDENTIAL"
+        private const val CATEGORY_SERVICE = "SERVICE"
 
         private val VALVE_PACKAGE_STAGE_CODES = setOf(
             "VALVE_PACKAGE_INSTALLATION",

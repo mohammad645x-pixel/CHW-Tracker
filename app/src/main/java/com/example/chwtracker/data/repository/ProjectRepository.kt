@@ -16,7 +16,7 @@ class ProjectRepository(private val database: ChwAppDatabase) {
 
     suspend fun update(projectId: Long, project: ProjectEntity) = database.withTransaction {
         require(projectId > 0L && project.id == projectId) { "Project ID mismatch" }
-        require(database.structureDao().projectExists(projectId)) { "Project not found" }
+        require(database.projectDao().projectExists(projectId)) { "Project not found" }
         database.projectDao().updateProject(project)
     }
 

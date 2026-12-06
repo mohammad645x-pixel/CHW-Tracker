@@ -193,6 +193,11 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
     fun updateServiceEquipment(item: ServiceEquipmentEntity) = mutate { id -> structure.updateServiceEquipment(id, item) }
     fun updateTeam(item: TeamEntity) = mutate { id -> people.updateTeam(id, item) }
     fun updateWorker(item: WorkerEntity) = mutate { id -> people.updateWorker(id, item) }
+    fun updateAssignment(item: WorkerAssignmentEntity) = mutate { id -> people.updateAssignment(id, item) }
+
+    fun deleteTeam(id: Long) = mutate { projectId -> people.deleteTeam(projectId, id) }
+    fun deleteWorker(id: Long) = mutate { projectId -> people.deleteWorker(projectId, id) }
+    fun deleteAssignment(id: Long) = mutate { projectId -> people.deleteAssignment(projectId, id) }
 
     fun deleteServiceLevel(id: Long) = mutate { projectId -> structure.deleteServiceLevel(projectId, id) }
     fun deleteServiceZone(id: Long) = mutate { projectId -> structure.deleteServiceZone(projectId, id) }

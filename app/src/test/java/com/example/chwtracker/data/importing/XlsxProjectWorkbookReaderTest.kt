@@ -7,7 +7,12 @@ import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class XlsxProjectWorkbookReaderTest {
     @Test
     fun readsWorkbookAndPreservesTextUnitIdentifiers() {
@@ -40,7 +45,15 @@ class XlsxProjectWorkbookReaderTest {
         }
     }
 
-    private fun workbook(formulaProjectCode: Boolean = false): ByteArray {
+    @Test
+    fun rejectsDocumentTypeDeclarations() {
+        val error = assertThrows(XlsxImportException::class.java) {
+            XlsxProjectWorkbookReader().read(ByteArrayInputStream(workbook(includeDoctype = true)))
+        }
+        assertEquals(true, error.message!!.contains("document type declarations are not allowed"))
+    }
+
+    private fun workbook(formulaProjectCode: Boolean = false, includeDoctype: Boolean = false): ByteArray {
         val sheets = linkedMapOf(
             "Instructions" to listOf(listOf("Key", "Value"), listOf("TemplateVersion", "1"), listOf("WorkbookPurpose", "CHW Tracker Project Import")),
             "Project" to listOf(listOf("ProjectCode", "ProjectName", "Description"), listOf(if (formulaProjectCode) "FORMULA" else "PRJ-01", "Sample Project", "Test import")),
@@ -55,7 +68,9 @@ class XlsxProjectWorkbookReaderTest {
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { zip ->
             val workbookXml = buildString {
-                append("""<?xml version="1.0" encoding="UTF-8"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>""")
+                append("""<?xml version="1.0" encoding="UTF-8"?>""")
+                if (includeDoctype) append("""<!DOCTYPE workbook [<!ENTITY blocked "blocked">]>""")
+                append("""<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>""")
                 sheets.keys.forEachIndexed { i, name ->
                     append("""<sheet name="$name" sheetId="${i + 1}" r:id="rId${i + 1}"/>""")
                 }

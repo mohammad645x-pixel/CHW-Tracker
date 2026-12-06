@@ -118,11 +118,6 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
         }
     }
 
-    LaunchedEffect(initialProjectId) {
-        val id = initialProjectId ?: return@LaunchedEffect
-        if (projectId != id) loadProject(id)
-    }
-
     fun loadProject(id: Long) {
         scope.launch {
             busy = true
@@ -143,6 +138,11 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
                 busy = false
             }
         }
+    }
+
+    LaunchedEffect(initialProjectId) {
+        val id = initialProjectId ?: return@LaunchedEffect
+        if (projectId != id) loadProject(id)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {

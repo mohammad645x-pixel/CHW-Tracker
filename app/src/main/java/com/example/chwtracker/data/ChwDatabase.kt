@@ -939,10 +939,6 @@ abstract class ChwDao {
         com.example.chwtracker.domain.WorkforceRules.validateTimestamp(changedAt)
         val current = checkNotNull(findWorkStage(workItemId, stageKey)) { "Work stage does not exist" }
         check(changedAt >= current.updatedAt) { "Stage update time cannot precede its latest recorded change" }
-        if (current.status == ExecutionStatus.COMPLETED && status != ExecutionStatus.COMPLETED) {
-            throw IllegalStateException("Completed stages are historical records and cannot be reopened here")
-        }
-
         val workItem = checkNotNull(getWorkItemById(workItemId)) { "Work item does not exist" }
         val isStartingOrCompleting = status == ExecutionStatus.IN_PROGRESS || status == ExecutionStatus.COMPLETED
         if (workItem.workType == WorkType.FCU && isStartingOrCompleting) {
@@ -969,7 +965,8 @@ abstract class ChwDao {
         }
 
         val startedAt = current.startedAt ?: if (status == ExecutionStatus.IN_PROGRESS || status == ExecutionStatus.COMPLETED) changedAt else null
-        val completedAt = if (status == ExecutionStatus.COMPLETED) current.completedAt ?: changedAt else current.completedAt
+        // Reopening clears the active completion timestamp; the prior completion remains in the immutable activity log.
+        val completedAt = if (status == ExecutionStatus.COMPLETED) current.completedAt ?: changedAt else null
         updateWorkStageExecution(current.copy(status = status, startedAt = startedAt, completedAt = completedAt, updatedAt = changedAt))
         if (current.status != status) {
             val eventLocationId = workItem.serviceEquipmentId

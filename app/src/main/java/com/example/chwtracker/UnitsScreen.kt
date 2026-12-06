@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -436,6 +438,7 @@ private fun WorkStageRow(
     busy: Boolean,
     onStatus: (ExecutionStatus) -> Unit
 ) {
+    var confirmReopen by remember(stage.id) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stage.stageKey, style = MaterialTheme.typography.bodyMedium)
@@ -447,22 +450,28 @@ private fun WorkStageRow(
             )
             if (stage.status != ExecutionStatus.COMPLETED) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.IN_PROGRESS) }) {
-                        Text("Start")
-                    }
-                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.ON_HOLD) }) {
-                        Text("Hold")
-                    }
-                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.COMPLETED) }) {
-                        Text("Complete")
-                    }
+                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.IN_PROGRESS) }) { Text("Start") }
+                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.ON_HOLD) }) { Text("Hold") }
+                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.COMPLETED) }) { Text("Complete") }
                 }
             } else {
-                Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.IN_PROGRESS) }) {
-                    Text("Reopen")
-                }
+                Button(enabled = !busy, onClick = { confirmReopen = true }) { Text("Reopen") }
             }
             stage.completedAt?.let { Text("Completed at: $it", style = MaterialTheme.typography.labelSmall) }
         }
+    }
+    if (confirmReopen) {
+        AlertDialog(
+            onDismissRequest = { confirmReopen = false },
+            title = { Text("Reopen completed stage?") },
+            text = { Text("The stage will return to In Progress. Its previous completion remains in the activity history.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReopen = false
+                    onStatus(ExecutionStatus.IN_PROGRESS)
+                }) { Text("Reopen") }
+            },
+            dismissButton = { TextButton(onClick = { confirmReopen = false }) { Text("Cancel") } }
+        )
     }
 }

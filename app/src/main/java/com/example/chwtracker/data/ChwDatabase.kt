@@ -220,6 +220,14 @@ data class UnitRoomInput(
     val isCustomName: Boolean
 )
 
+data class ProjectDirectoryRow(
+    val id: Long,
+    val name: String,
+    val projectCode: String,
+    val description: String,
+    val createdAt: Long
+)
+
 data class DashboardCounts(
     val totalWorkers: Int,
     val assignedWorkers: Int,
@@ -355,6 +363,16 @@ abstract class ChwDao {
 
     @Query("SELECT * FROM project_import_identities WHERE projectId = :projectId LIMIT 1")
     abstract suspend fun getProjectImportIdentity(projectId: Long): ProjectImportIdentityEntity?
+    @Query("""
+        SELECT p.id AS id, p.name AS name, COALESCE(pi.projectCode, '') AS projectCode,
+               COALESCE(pi.description, '') AS description, p.createdAt AS createdAt
+        FROM projects p
+        LEFT JOIN project_import_identities pi ON pi.projectId = p.id
+        WHERE p.archivedAt IS NULL
+        ORDER BY p.createdAt DESC, p.id DESC
+    """)
+    abstract suspend fun getActiveProjects(): List<ProjectDirectoryRow>
+
     @Query("SELECT * FROM projects WHERE id = :projectId AND archivedAt IS NULL LIMIT 1")
     abstract suspend fun getProjectById(projectId: Long): ProjectEntity?
     @Update abstract suspend fun updateProjectInternal(project: ProjectEntity)

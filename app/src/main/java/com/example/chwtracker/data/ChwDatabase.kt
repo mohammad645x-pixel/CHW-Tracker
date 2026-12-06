@@ -874,6 +874,22 @@ abstract class ChwDao {
     """)
     abstract suspend fun getCarryForwardStages(): List<CarryForwardStageRow>
 
+    @Query("""
+        SELECT wse.id AS stageExecutionId, wi.id AS workItemId,
+               CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END AS locationId,
+               l.displayName AS locationName, wi.workType AS workType, wse.stageKey AS stageKey,
+               wse.status AS statusSummary, COALESCE(se.equipmentName, uf.label, wi.scopeKey) AS scopeName
+        FROM work_stage_executions wse
+        INNER JOIN work_items wi ON wi.id = wse.workItemId
+        LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId
+        LEFT JOIN unit_fcus uf ON uf.id = wi.fcuId
+        INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END
+        INNER JOIN site_areas sa ON sa.id = l.siteAreaId
+        WHERE sa.projectId = :projectId AND wse.status IN ('IN_PROGRESS', 'ON_HOLD') AND l.archivedAt IS NULL
+        ORDER BY wse.updatedAt DESC, l.displayName COLLATE NOCASE, scopeName COLLATE NOCASE, wse.stageKey COLLATE NOCASE
+    """)
+    abstract suspend fun getCarryForwardStagesForProject(projectId: Long): List<CarryForwardStageRow>
+
     @Query("SELECT * FROM work_stage_executions WHERE workItemId = :workItemId AND stageKey = :stageKey LIMIT 1")
     abstract suspend fun findWorkStage(workItemId: Long, stageKey: String): WorkStageExecutionEntity?
 
@@ -1648,6 +1664,9 @@ abstract class ChwDao {
     @Query("SELECT EXISTS(SELECT 1 FROM teams WHERE archivedAt IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(:name)) AND id != :exceptId)")
     protected abstract suspend fun activeTeamNameExists(name: String, exceptId: Long): Boolean
 
+    @Query("SELECT EXISTS(SELECT 1 FROM teams WHERE projectId = :projectId AND archivedAt IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(:name)) AND id != :exceptId)")
+    protected abstract suspend fun activeTeamNameExistsInProject(projectId: Long, name: String, exceptId: Long): Boolean
+
     @Query("SELECT * FROM teams WHERE archivedAt IS NULL ORDER BY name COLLATE NOCASE")
     abstract suspend fun getActiveTeams(): List<TeamEntity>
 
@@ -2332,7 +2351,7 @@ abstract class ChwDao {
         require(projectId > 0) { "A valid project is required" }
         com.example.chwtracker.domain.WorkforceRules.validateTimestamp(createdAt)
         val cleanName = com.example.chwtracker.domain.WorkforceRules.validateTeamName(name)
-        val duplicate = activeTeamNameExists(cleanName, -1L)
+        val duplicate = activeTeamNameExistsInProject(projectId, cleanName, -1L)
         check(!duplicate) { "An active team already uses this name" }
         return insertTeamForProjectInternal(TeamEntity(name = cleanName, createdAt = createdAt, projectId = projectId))
     }

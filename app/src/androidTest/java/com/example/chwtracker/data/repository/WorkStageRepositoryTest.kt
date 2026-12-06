@@ -103,6 +103,7 @@ class WorkStageRepositoryTest {
     @Test
     fun reopenPersistsStageAndActivityLogTogether() = runBlocking {
         val projectId = createProject("REOPEN")
+        insertServiceEquipment(projectId, approved = false)
         val completedStage = stage(projectId, status = "COMPLETED")
         database.workStageDao().insertStages(listOf(completedStage))
         val stageId = database.workStageDao()
@@ -179,6 +180,7 @@ class WorkStageRepositoryTest {
     @Test
     fun reopenAndActivityLogRollbackTogetherWhenLogInsertFails() = runBlocking {
         val projectId = createProject("ATOMIC")
+        insertServiceEquipment(projectId, approved = false)
         database.workStageDao().insertStages(
             listOf(stage(projectId, status = "COMPLETED"))
         )

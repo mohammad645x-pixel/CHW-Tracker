@@ -41,7 +41,7 @@ import com.example.chwtracker.data.UnitConfigurationRepository
 import kotlinx.coroutines.launch
 
 @Composable
-fun UnitsScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit = {}) {
+fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null, onLocationConsumed: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = remember { ChwDatabaseProvider.get(context).chwDao() }
@@ -116,6 +116,11 @@ fun UnitsScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit 
             busy = false
             onLocationConsumed()
         }
+    }
+
+    LaunchedEffect(initialProjectId) {
+        val id = initialProjectId ?: return@LaunchedEffect
+        if (projectId != id) loadProject(id)
     }
 
     fun loadProject(id: Long) {

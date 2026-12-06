@@ -98,7 +98,11 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         database.execSQL("ALTER TABLE daily_plans ADD COLUMN projectId INTEGER")
         database.execSQL("CREATE INDEX IF NOT EXISTS index_teams_projectId ON teams(projectId)")
         database.execSQL("CREATE INDEX IF NOT EXISTS index_work_groups_projectId ON work_groups(projectId)")
+        database.execSQL("DROP INDEX IF EXISTS index_attendance_workerId_workDate")
+        database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_attendance_projectId_workerId_workDate ON attendance(projectId, workerId, workDate)")
         database.execSQL("CREATE INDEX IF NOT EXISTS index_attendance_projectId_workDate ON attendance(projectId, workDate)")
+        database.execSQL("DROP INDEX IF EXISTS index_daily_plans_planDate_kind")
+        database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_daily_plans_projectId_planDate_kind ON daily_plans(projectId, planDate, kind)")
         database.execSQL("CREATE INDEX IF NOT EXISTS index_daily_plans_projectId_planDate_kind ON daily_plans(projectId, planDate, kind)")
     }
 }

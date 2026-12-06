@@ -52,7 +52,10 @@ abstract class ChwAppDatabase : RoomDatabase() {
     abstract fun activityLogDao(): ActivityLogDao
 
     companion object {
-        const val DATABASE_NAME = "chw_tracker_offline.db"
+        // Keep the previous database file intact while the new project-scoped
+        // schema is introduced. A dedicated migration can later import legacy
+        // records without risking destructive fallback on existing user data.
+        const val DATABASE_NAME = "chw_tracker_v3.db"
 
         @Volatile
         private var INSTANCE: ChwAppDatabase? = null
@@ -64,7 +67,6 @@ abstract class ChwAppDatabase : RoomDatabase() {
                     ChwAppDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
             }

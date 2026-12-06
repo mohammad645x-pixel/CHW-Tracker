@@ -288,7 +288,7 @@ private suspend fun buildReportLines(
             }
         }
         ReportKind.TEAM -> {
-            val teams = dao.getAllTeamsForReport()
+            val teams = dao.getAllTeamsForProjectReport(projectId)
             val movements = dao.getTeamMovementHistoryForProject(projectId, Int.MAX_VALUE)
                 .filter { inRange(it.startedAt) || (it.endedAt?.let(::inRange) == true) }
                 .filter { matches(it.workerCode, workerFilter) || matches(it.workerName, workerFilter) }
@@ -320,7 +320,7 @@ private suspend fun buildReportLines(
             }
         }
         ReportKind.HANDOVER -> {
-            val rows = dao.getHandoverReportRows()
+            val rows = dao.getHandoverReportRowsForProject(projectId)
                 .filter { inRange(it.submittedAt) }
                 .filter { matches(it.locationName, locationFilter) || matches(it.scopeName, locationFilter) }
             buildList {

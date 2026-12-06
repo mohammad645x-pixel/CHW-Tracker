@@ -1,0 +1,204 @@
+package com.example.chwtracker.presentation
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.chwtracker.data.local.ChwAppDatabase
+import com.example.chwtracker.data.local.entity.*
+import com.example.chwtracker.data.repository.PeopleRepository
+import com.example.chwtracker.data.repository.ProjectRepository
+import com.example.chwtracker.data.repository.StructureRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Project workspace state. Every project-dependent stream is rebound when the
+ * selected project changes, so stale rows from the previous project are cleared.
+ */
+class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
+    private val projects = ProjectRepository(database)
+    private val structure = StructureRepository(database)
+    private val people = PeopleRepository(database)
+
+    private val _projects = MutableStateFlow<List<ProjectEntity>>(emptyList())
+    val projectList: StateFlow<List<ProjectEntity>> = _projects.asStateFlow()
+
+    private val _selectedProjectId = MutableStateFlow<Long?>(null)
+    val selectedProjectId: StateFlow<Long?> = _selectedProjectId.asStateFlow()
+
+    private val _serviceLevels = MutableStateFlow<List<ServiceLevelEntity>>(emptyList())
+    val serviceLevels: StateFlow<List<ServiceLevelEntity>> = _serviceLevels.asStateFlow()
+    private val _serviceZones = MutableStateFlow<List<ServiceZoneEntity>>(emptyList())
+    val serviceZones: StateFlow<List<ServiceZoneEntity>> = _serviceZones.asStateFlow()
+    private val _towers = MutableStateFlow<List<TowerEntity>>(emptyList())
+    val towers: StateFlow<List<TowerEntity>> = _towers.asStateFlow()
+    private val _floors = MutableStateFlow<List<FloorEntity>>(emptyList())
+    val floors: StateFlow<List<FloorEntity>> = _floors.asStateFlow()
+    private val _units = MutableStateFlow<List<UnitEntity>>(emptyList())
+    val units: StateFlow<List<UnitEntity>> = _units.asStateFlow()
+    private val _rooms = MutableStateFlow<List<RoomEntity>>(emptyList())
+    val rooms: StateFlow<List<RoomEntity>> = _rooms.asStateFlow()
+    private val _fcus = MutableStateFlow<List<UnitFcuEntity>>(emptyList())
+    val fcus: StateFlow<List<UnitFcuEntity>> = _fcus.asStateFlow()
+    private val _serviceEquipment = MutableStateFlow<List<ServiceEquipmentEntity>>(emptyList())
+    val serviceEquipment: StateFlow<List<ServiceEquipmentEntity>> = _serviceEquipment.asStateFlow()
+    private val _teams = MutableStateFlow<List<TeamEntity>>(emptyList())
+    val teams: StateFlow<List<TeamEntity>> = _teams.asStateFlow()
+    private val _workers = MutableStateFlow<List<WorkerEntity>>(emptyList())
+    val workers: StateFlow<List<WorkerEntity>> = _workers.asStateFlow()
+    private val _assignments = MutableStateFlow<List<WorkerAssignmentEntity>>(emptyList())
+    val assignments: StateFlow<List<WorkerAssignmentEntity>> = _assignments.asStateFlow()
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+
+    private val observers = mutableListOf<Job>()
+
+    init {
+        viewModelScope.launch { projects.observeProjects().collect { _projects.value = it } }
+    }
+
+    fun selectProject(projectId: Long?) {
+        observers.forEach { it.cancel() }
+        observers.clear()
+        _selectedProjectId.value = projectId
+        clearProjectData()
+        if (projectId == null || projectId <= 0L) return
+
+        observers += viewModelScope.launch { structure.observeServiceLevels(projectId).collect { _serviceLevels.value = it } }
+        observers += viewModelScope.launch { structure.observeServiceZones(projectId).collect { _serviceZones.value = it } }
+        observers += viewModelScope.launch { structure.observeTowers(projectId).collect { _towers.value = it } }
+        observers += viewModelScope.launch { structure.observeFloors(projectId).collect { _floors.value = it } }
+        observers += viewModelScope.launch { structure.observeUnits(projectId).collect { _units.value = it } }
+        observers += viewModelScope.launch { structure.observeRooms(projectId).collect { _rooms.value = it } }
+        observers += viewModelScope.launch { structure.observeUnitFcus(projectId).collect { _fcus.value = it } }
+        observers += viewModelScope.launch { structure.observeServiceEquipment(projectId).collect { _serviceEquipment.value = it } }
+        observers += viewModelScope.launch { people.observeTeams(projectId).collect { _teams.value = it } }
+        observers += viewModelScope.launch { people.observeWorkers(projectId).collect { _workers.value = it } }
+        observers += viewModelScope.launch { people.observeAssignments(projectId).collect { _assignments.value = it } }
+    }
+
+    private fun clearProjectData() {
+        _serviceLevels.value = emptyList()
+        _serviceZones.value = emptyList()
+        _towers.value = emptyList()
+        _floors.value = emptyList()
+        _units.value = emptyList()
+        _rooms.value = emptyList()
+        _fcus.value = emptyList()
+        _serviceEquipment.value = emptyList()
+        _teams.value = emptyList()
+        _workers.value = emptyList()
+        _assignments.value = emptyList()
+    }
+
+    private fun mutate(block: suspend (Long) -> Unit) {
+        val id = _selectedProjectId.value ?: run {
+            _error.value = "Select a project first"
+            return
+        }
+        viewModelScope.launch {
+            runCatching { block(id) }
+                .onFailure { _error.value = it.message ?: "Operation failed" }
+                .onSuccess { _error.value = null }
+        }
+    }
+
+    fun createProject(code: String, name: String) {
+        viewModelScope.launch {
+            runCatching {
+                require(code.isNotBlank() && name.isNotBlank()) { "Project code and name are required" }
+                projects.create(
+                    ProjectEntity(
+                        projectCode = code.trim(), projectName = name.trim(),
+                        createdAtMillis = System.currentTimeMillis(),
+                        updatedAtMillis = System.currentTimeMillis()
+                    )
+                )
+            }.onSuccess { selectProject(it); _error.value = null }
+                .onFailure { _error.value = it.message ?: "Could not create project" }
+        }
+    }
+
+    fun addServiceLevel(code: String, name: String, sortOrder: Int = 0) = mutate { id ->
+        structure.addServiceLevel(id, ServiceLevelEntity(projectId = id, levelCode = code.trim(),
+            levelName = name.trim(), sortOrder = sortOrder))
+    }
+    fun addServiceZone(levelId: Long, code: String, name: String = "") = mutate { id ->
+        structure.addServiceZone(id, ServiceZoneEntity(projectId = id, serviceLevelId = levelId,
+            zoneCode = code.trim(), zoneName = name.trim()))
+    }
+    fun addTower(code: String, name: String = "") = mutate { id ->
+        structure.addTower(id, TowerEntity(projectId = id, towerCode = code.trim(), towerName = name.trim()))
+    }
+    fun addFloor(towerId: Long, code: String, name: String = "") = mutate { id ->
+        structure.addFloor(id, FloorEntity(projectId = id, towerId = towerId,
+            floorCode = code.trim(), floorName = name.trim()))
+    }
+    fun addUnit(floorId: Long, code: String, type: String) = mutate { id ->
+        structure.addUnit(id, UnitEntity(projectId = id, floorId = floorId,
+            unitCode = code.trim(), unitType = type.trim()))
+    }
+    fun addRoom(unitId: Long, code: String, name: String) = mutate { id ->
+        structure.addRoom(id, RoomEntity(projectId = id, unitId = unitId,
+            roomCode = code.trim(), roomName = name.trim()))
+    }
+    fun addFcu(unitId: Long, roomId: Long?, code: String, model: String = "") = mutate { id ->
+        structure.addUnitFcu(id, UnitFcuEntity(projectId = id, unitId = unitId, roomId = roomId,
+            fcuCode = code.trim(), fcuModel = model.trim()))
+    }
+    fun addServiceEquipment(zoneId: Long, code: String, type: String, description: String = "") = mutate { id ->
+        structure.addServiceEquipment(id, ServiceEquipmentEntity(projectId = id, serviceZoneId = zoneId,
+            equipmentCode = code.trim(), equipmentType = type.trim(), description = description.trim()))
+    }
+
+    fun addTeam(name: String, foreman: String = "", specialty: String = "") = mutate { id ->
+        people.addTeam(id, TeamEntity(projectId = id, teamName = name.trim(),
+            foremanName = foreman.trim(), specialty = specialty.trim()))
+    }
+    fun addWorker(name: String, role: String, teamId: Long? = null, code: String = "", phone: String = "") = mutate { id ->
+        people.addWorker(id, WorkerEntity(projectId = id, teamId = teamId, workerCode = code.trim(),
+            fullName = name.trim(), tradeRole = role.trim(), phone = phone.trim(),
+            createdAtMillis = System.currentTimeMillis()))
+    }
+    fun assignWorker(
+        workerId: Long, teamId: Long?, category: String, location: String,
+        stageId: Long?, stageTitle: String = "", dateCode: String
+    ) = mutate { id ->
+        people.assignWorker(id, WorkerAssignmentEntity(projectId = id, workerId = workerId,
+            teamId = teamId, workCategory = category, locationCode = location.trim(),
+            workStageId = stageId, stageTitle = stageTitle, assignedDateCode = dateCode,
+            createdAtMillis = System.currentTimeMillis()))
+    }
+
+    fun updateProject(project: ProjectEntity) = mutate { id -> projects.update(id, project) }
+
+    fun deleteSelectedProject() {
+        val id = _selectedProjectId.value ?: return
+        viewModelScope.launch {
+            runCatching { projects.delete(id) }
+                .onSuccess { selectProject(null); _error.value = null }
+                .onFailure { _error.value = it.message ?: "Could not delete project" }
+        }
+    }
+
+    fun updateServiceLevel(item: ServiceLevelEntity) = mutate { id -> structure.updateServiceLevel(id, item) }
+    fun updateServiceZone(item: ServiceZoneEntity) = mutate { id -> structure.updateServiceZone(id, item) }
+    fun updateTower(item: TowerEntity) = mutate { id -> structure.updateTower(id, item) }
+    fun updateFloor(item: FloorEntity) = mutate { id -> structure.updateFloor(id, item) }
+    fun updateUnit(item: UnitEntity) = mutate { id -> structure.updateUnit(id, item) }
+    fun updateRoom(item: RoomEntity) = mutate { id -> structure.updateRoom(id, item) }
+    fun updateFcu(item: UnitFcuEntity) = mutate { id -> structure.updateUnitFcu(id, item) }
+    fun updateServiceEquipment(item: ServiceEquipmentEntity) = mutate { id -> structure.updateServiceEquipment(id, item) }
+    fun updateTeam(item: TeamEntity) = mutate { id -> people.updateTeam(id, item) }
+    fun updateWorker(item: WorkerEntity) = mutate { id -> people.updateWorker(id, item) }
+
+    fun dismissError() { _error.value = null }
+
+    override fun onCleared() {
+        observers.forEach { it.cancel() }
+        observers.clear()
+        super.onCleared()
+    }
+}

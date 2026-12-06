@@ -336,12 +336,18 @@ private fun WorkExecutionStageCard(
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (stage.status != ExecutionStatus.COMPLETED) {
-                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.IN_PROGRESS) }) { Text("Start") }
-                    OutlinedButton(enabled = !busy, onClick = { onStatus(ExecutionStatus.ON_HOLD) }) { Text("Hold") }
-                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.COMPLETED) }) { Text("Complete") }
-                } else {
-                    OutlinedButton(enabled = !busy, onClick = { confirmReopen = true }) { Text("Reopen") }
+                when (stage.status) {
+                    ExecutionStatus.NOT_READY -> {
+                        Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.READY) }) { Text("Mark Ready") }
+                    }
+                    ExecutionStatus.COMPLETED -> {
+                        OutlinedButton(enabled = !busy, onClick = { confirmReopen = true }) { Text("Reopen") }
+                    }
+                    else -> {
+                        Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.IN_PROGRESS) }) { Text("Start") }
+                        OutlinedButton(enabled = !busy, onClick = { onStatus(ExecutionStatus.ON_HOLD) }) { Text("Hold") }
+                        Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.COMPLETED) }) { Text("Complete") }
+                    }
                 }
             }
             stage.startedAt?.let { Text("Started: ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))}", style = MaterialTheme.typography.labelSmall) }

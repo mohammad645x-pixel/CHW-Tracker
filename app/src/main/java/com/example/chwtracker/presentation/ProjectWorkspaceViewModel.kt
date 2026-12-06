@@ -168,7 +168,8 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
     ) = mutate { id ->
         people.assignWorker(id, WorkerAssignmentEntity(projectId = id, workerId = workerId,
             teamId = teamId, workCategory = category, locationCode = location.trim(),
-            workStageId = stageId, stageTitle = stageTitle, assignedDateCode = dateCode))
+            workStageId = stageId, stageTitle = stageTitle, assignedDateCode = dateCode,
+            createdAtMillis = System.currentTimeMillis()))
     }
 
     fun dismissError() { _error.value = null }

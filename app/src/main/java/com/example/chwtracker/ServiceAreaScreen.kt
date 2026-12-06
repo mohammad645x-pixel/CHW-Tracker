@@ -36,7 +36,7 @@ import com.example.chwtracker.data.WorkTrackingRepository
 import kotlinx.coroutines.launch
 
 @Composable
-fun ServiceAreaScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit = {}) {
+fun ServiceAreaScreen(initialLocationId: Long? = null, initialProjectId: Long? = null, onLocationConsumed: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = remember { ChwDatabaseProvider.get(context).chwDao() }
@@ -66,6 +66,30 @@ fun ServiceAreaScreen(initialLocationId: Long? = null, onLocationConsumed: () ->
             } catch (error: Throwable) {
                 message = error.message ?: "Could not load service-zone tracking."
             }
+        }
+    }
+
+    LaunchedEffect(initialProjectId) {
+        val id = initialProjectId ?: return@LaunchedEffect
+        if (projectId == id) return@LaunchedEffect
+        busy = true
+        try {
+            val project = dao.getProjectById(id) ?: error("Selected project is unavailable.")
+            val serviceArea = sites.getAreas(id).firstOrNull { it.type == AreaType.SERVICE }
+                ?: error("Service Area is missing from this project.")
+            projectName = project.name
+            projectId = id
+            levels = sites.getAreaRoots(serviceArea.id)
+            selectedLevel = null
+            selectedZone = null
+            zones = emptyList()
+            equipment = emptyList()
+            tracking = null
+            message = "Project loaded: ${project.name}"
+        } catch (error: Throwable) {
+            message = error.message ?: "Could not load selected project."
+        } finally {
+            busy = false
         }
     }
 

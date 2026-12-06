@@ -2166,6 +2166,23 @@ abstract class ChwDao {
     @Query("SELECT * FROM worker_assignments WHERE endedAt IS NULL ORDER BY startedAt, id")
     protected abstract suspend fun getAllActiveAssignments(): List<WorkerAssignmentEntity>
 
+    @Query("""
+        SELECT wa.* FROM worker_assignments wa
+        INNER JOIN locations l ON l.id = wa.locationId
+        INNER JOIN site_areas sa ON sa.id = l.siteAreaId
+        WHERE wa.endedAt IS NULL AND sa.projectId = :projectId
+        ORDER BY wa.startedAt, wa.id
+    """)
+    protected abstract suspend fun getAllActiveAssignmentsForProject(projectId: Long): List<WorkerAssignmentEntity>
+
+    @Query("""
+        SELECT wgm.* FROM work_group_members wgm
+        INNER JOIN work_groups wg ON wg.id = wgm.workGroupId
+        WHERE wgm.workerId = :workerId AND wg.projectId = :projectId AND wgm.endedAt IS NULL
+        LIMIT 1
+    """)
+    protected abstract suspend fun getActiveWorkGroupMembershipForProject(workerId: Long, projectId: Long): WorkGroupMemberEntity?
+
     @Query("SELECT EXISTS(SELECT 1 FROM activity_events WHERE eventType = 'WORKDAY_ENDED' AND relatedType = 'WORKDAY' AND afterJson = :dateJson)")
     protected abstract suspend fun hasWorkdayEndEvent(dateJson: String): Boolean
 
@@ -2174,21 +2191,21 @@ abstract class ChwDao {
      * All changes and activity events are committed atomically; history remains available.
      */
     @Transaction
-    open suspend fun endWorkday(workDate: String, endedAt: Long): Int {
+    open suspend fun endWorkday(projectId: Long, workDate: String, endedAt: Long): Int {
         com.example.chwtracker.domain.WorkforceRules.validateAttendanceDate(workDate)
         com.example.chwtracker.domain.WorkforceRules.validateTimestamp(endedAt)
         val localEndDate = java.time.Instant.ofEpochMilli(endedAt)
             .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
         require(localEndDate == workDate) { "End time must belong to the selected work date" }
-        val workdayDateJson = JSONObject().put("date", workDate).toString()
+        val workdayDateJson = JSONObject().put("date", workDate).put("projectId", projectId).toString()
         check(!hasWorkdayEndEvent(workdayDateJson)) { "This workday has already been closed" }
 
         var closedAssignments = 0
-        val groups = getActiveWorkGroups()
+        val groups = getActiveWorkGroupsForProject(projectId)
         groups.forEach { group ->
             val members = getActiveWorkGroupMembers(group.id)
             members.forEach { member ->
-                val assignment = getActiveAssignment(member.workerId)
+                val assignment = getActiveAssignmentForProject(member.workerId, projectId)
                 if (assignment != null && assignment.workGroupId == group.id) {
                     check(endedAt >= assignment.startedAt) { "End time cannot precede an active assignment" }
                     check(closeAssignment(assignment.id, endedAt) == 1) { "An assignment changed while ending the workday" }
@@ -2224,14 +2241,14 @@ abstract class ChwDao {
         }
 
         // Also close any valid active assignment that is not attached to a temporary group.
-        getAllActiveAssignments().forEach { assignment ->
+        getAllActiveAssignmentsForProject(projectId).forEach { assignment ->
             check(endedAt >= assignment.startedAt) { "End time cannot precede an active assignment" }
             check(assignment.workGroupId == null) {
                 "An active grouped assignment remained after group closure; workday was not finalized"
             }
             check(closeAssignment(assignment.id, endedAt) == 1) { "An assignment changed while ending the workday" }
             closedAssignments++
-            val membership = getActiveWorkGroupMembership(assignment.workerId)
+            val membership = getActiveWorkGroupMembershipForProject(assignment.workerId, projectId)
             if (membership != null) {
                 check(closeWorkGroupMember(membership.id, endedAt) == 1) {
                     "A group membership changed while ending the workday"
@@ -2268,7 +2285,8 @@ abstract class ChwDao {
         val group = checkNotNull(getActiveWorkGroups().firstOrNull { it.id == groupId }) { "Active work group does not exist" }
         val members = getActiveWorkGroupMembers(groupId)
         members.forEach { member ->
-            val assignment = getActiveAssignment(member.workerId)
+            val projectId = checkNotNull(group.projectId) { "Work group is not linked to a project" }
+            val assignment = getActiveAssignmentForProject(member.workerId, projectId)
             if (assignment != null && assignment.workGroupId == groupId) {
                 check(endedAt >= assignment.startedAt) { "Group end time cannot precede assignment" }
                 check(closeAssignment(assignment.id, endedAt) == 1) { "Worker assignment changed" }

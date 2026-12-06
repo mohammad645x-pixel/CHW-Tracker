@@ -77,8 +77,7 @@ class ProjectImportValidator {
         draft.units.forEach {
             if ((key(it.towerCode) to it.floorNumber) !in floorKeys) issue("Units", it.excelRow, "TowerCode/FloorNumber", it.unitCode, "Unit references an unknown floor")
             if (it.unitCode.isBlank()) issue("Units", it.excelRow, "UnitCode", null, "UnitCode is required and must be preserved as text")
-            // UnitType is explicitly supplied by the workbook. Do not infer it from the
-            // floor number: projects may place apartments and townhouses on different levels.
+            if (it.unitType.isBlank()) issue("Units", it.excelRow, "UnitType", it.unitCode, "UnitType is required and must contain a non-blank project-defined type")
         }
         val unitKeys = draft.units.map { Triple(key(it.towerCode), it.floorNumber, key(it.unitCode)) }.toSet()
         duplicateRows(draft.unitFcus.map { "${it.towerCode}|${it.floorNumber}|${it.unitCode}|${it.roomKey}" to it.excelRow }, "UnitFCUs", "Unit/RoomKey")
@@ -96,12 +95,6 @@ class ProjectImportValidator {
             }
             if (fcu.roomKey.isBlank() || fcu.roomName.isBlank()) {
                 issue("UnitFCUs", fcu.excelRow, "RoomKey/RoomName", unit.unitCode, "RoomKey and RoomName are required")
-            }
-            if (unit.unitType == ImportedUnitType.APARTMENT) {
-                val canonical = apartmentRooms[key(fcu.roomKey)]
-                if (canonical == null || key(fcu.roomName) != canonical) {
-                    issue("UnitFCUs", fcu.excelRow, "RoomKey/RoomName", unit.unitCode, "Apartment rooms must use Living, MBR, BR02, BR03, or MR with the matching RoomKey")
-                }
             }
         }
         duplicateRows(draft.unitFcus.map { "${it.towerCode}|${it.floorNumber}|${it.unitCode}|${it.roomName}" to it.excelRow }, "UnitFCUs", "Unit/RoomName")

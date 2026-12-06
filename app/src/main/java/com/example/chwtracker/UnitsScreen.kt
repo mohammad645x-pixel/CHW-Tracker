@@ -34,10 +34,6 @@ import com.example.chwtracker.data.AreaType
 import com.example.chwtracker.data.ChwDatabaseProvider
 import com.example.chwtracker.data.LocationEntity
 import com.example.chwtracker.data.LocationType
-import com.example.chwtracker.data.ExecutionStatus
-import com.example.chwtracker.data.WorkStageExecutionEntity
-import com.example.chwtracker.data.UnitWorkTracking
-import com.example.chwtracker.data.WorkTrackingRepository
 import com.example.chwtracker.data.SiteStructureRepository
 import com.example.chwtracker.data.UnitConfigurationRepository
 import kotlinx.coroutines.launch
@@ -49,7 +45,6 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
     val dao = remember { ChwDatabaseProvider.get(context).chwDao() }
     val siteRepository = remember(dao) { SiteStructureRepository(dao) }
     val unitRepository = remember(dao) { UnitConfigurationRepository(dao) }
-    val workRepository = remember(dao) { WorkTrackingRepository(dao) }
 
     var projectName by remember { mutableStateOf("") }
     var projectId by remember { mutableStateOf<Long?>(null) }
@@ -65,7 +60,6 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
     var selectedUnit by remember { mutableStateOf<LocationEntity?>(null) }
     var unitRooms by remember { mutableStateOf(emptyList<String>()) }
     var unitConfigured by remember { mutableStateOf(false) }
-    var workTracking by remember { mutableStateOf<UnitWorkTracking?>(null) }
     var unitCode by remember { mutableStateOf("") }
     var unitTypeName by remember { mutableStateOf("APARTMENT") }
     var selectedUnitType by remember { mutableStateOf("APARTMENT") }
@@ -110,7 +104,6 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
             selectedUnitType = config?.unitType ?: unitTypeName
             unitConfigured = config != null
             unitRooms = if (config == null) emptyList() else dao.getUnitRooms(config.id).map { it.displayName }
-            workTracking = if (config == null) null else workRepository.load(target.id, System.currentTimeMillis())
             message = "Opened alert target in residential tracker."
         } catch (error: Throwable) {
             showError(error)
@@ -256,7 +249,6 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
                                         unitConfigured = config != null
                                         unitRooms = if (config == null) emptyList() else
                                             dao.getUnitRooms(config.id).map { it.displayName }
-                                        workTracking = if (config == null) null else workRepository.load(unit.id, System.currentTimeMillis())
                                         selectedUnitType = config?.unitType ?: unitTypeName
                                         configuredRoomNames.clear()
                                         roomNameInput = ""
@@ -300,7 +292,6 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
                                             ?: error("Copied configuration could not be loaded")
                                         unitRooms = dao.getUnitRooms(config.id).map { it.displayName }
                                         unitConfigured = true
-                                        workTracking = workRepository.load(selectedUnit!!.id, System.currentTimeMillis())
                                         configuredUnits = configuredUnits + selectedUnit!!
                                         copySourceUnit = null
                                         message = "Room and FCU setup copied. Work history and assignments were not copied."
@@ -316,64 +307,6 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
                     if (unitConfigured) {
                         Text("Configuration saved")
                         unitRooms.forEach { room -> Text("• $room FCU") }
-                        Spacer(Modifier.height(8.dp))
-                        Text("Work Progress", style = MaterialTheme.typography.titleMedium)
-                        Text("Pipe and FCU work are tracked independently. Mark each stage manually when its status changes.")
-                        Button(
-                            enabled = !busy,
-                            onClick = {
-                                scope.launch {
-                                    busy = true
-                                    try {
-                                        workTracking = workRepository.load(selectedUnit!!.id, System.currentTimeMillis())
-                                    } catch (error: Throwable) { showError(error) }
-                                    finally { busy = false }
-                                }
-                            }
-                        ) { Text("Refresh work progress") }
-                        workTracking?.let { tracking ->
-                            Text("PIPE SYSTEM", style = MaterialTheme.typography.titleSmall)
-                            tracking.pipeStages.forEach { stage ->
-                                WorkStageRow(
-                                    stage = stage,
-                                    busy = busy,
-                                    onStatus = { status ->
-                                        scope.launch {
-                                            busy = true
-                                            try {
-                                                workRepository.updateStage(stage, status, System.currentTimeMillis())
-                                                workTracking = workRepository.load(selectedUnit!!.id, System.currentTimeMillis())
-                                            } catch (error: Throwable) { showError(error) }
-                                            finally { busy = false }
-                                        }
-                                    }
-                                )
-                            }
-                            tracking.fcuStages.forEach { (fcuId, stages) ->
-                                Text(tracking.fcuLabels[fcuId] ?: "FCU $fcuId", style = MaterialTheme.typography.titleSmall)
-                                stages.forEach { stage ->
-                                    WorkStageRow(
-                                        stage = stage,
-                                        busy = busy,
-                                        onStatus = { status ->
-                                            scope.launch {
-                                                busy = true
-                                                try {
-                                                    workRepository.updateStage(stage, status, System.currentTimeMillis())
-                                                    workTracking = workRepository.load(selectedUnit!!.id, System.currentTimeMillis())
-                                                } catch (error: Throwable) { showError(error) }
-                                                finally { busy = false }
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                            ConsultantHandoverPanel(
-                                locationId = selectedUnit!!.id,
-                                fcuLabels = tracking.fcuLabels,
-                                dao = dao
-                            )
-                        }
                     } else {
                         Text("Add the rooms that exist in this unit. Room lists are independent of unit type.")
                         OutlinedTextField(value = roomNameInput, onValueChange = { roomNameInput = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Room name") }, singleLine = true)
@@ -390,7 +323,6 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
                                     unitRepository.createUnit(selectedUnit!!.id, selectedUnitType, configuredRoomNames.toList(), System.currentTimeMillis())
                                     unitConfigured = true
                                     unitRooms = configuredRoomNames.toList()
-                                    workTracking = workRepository.load(selectedUnit!!.id, System.currentTimeMillis())
                                     message = "FCU configuration saved for $selectedUnitType."
                                 } catch (error: Throwable) { showError(error) }
                                 finally { busy = false }
@@ -404,47 +336,3 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
     }
 }
 
-
-@Composable
-private fun WorkStageRow(
-    stage: WorkStageExecutionEntity,
-    busy: Boolean,
-    onStatus: (ExecutionStatus) -> Unit
-) {
-    var confirmReopen by remember(stage.id) { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stage.stageKey, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                "Status: ${stage.status.name.replace('_', ' ')}",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (stage.status == ExecutionStatus.COMPLETED) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (stage.status != ExecutionStatus.COMPLETED) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.IN_PROGRESS) }) { Text("Start") }
-                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.ON_HOLD) }) { Text("Hold") }
-                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.COMPLETED) }) { Text("Complete") }
-                }
-            } else {
-                Button(enabled = !busy, onClick = { confirmReopen = true }) { Text("Reopen") }
-            }
-            stage.completedAt?.let { Text("Completed at: $it", style = MaterialTheme.typography.labelSmall) }
-        }
-    }
-    if (confirmReopen) {
-        AlertDialog(
-            onDismissRequest = { confirmReopen = false },
-            title = { Text("Reopen completed stage?") },
-            text = { Text("The stage will return to In Progress. Its previous completion remains in the activity history.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmReopen = false
-                    onStatus(ExecutionStatus.IN_PROGRESS)
-                }) { Text("Reopen") }
-            },
-            dismissButton = { TextButton(onClick = { confirmReopen = false }) { Text("Cancel") } }
-        )
-    }
-}

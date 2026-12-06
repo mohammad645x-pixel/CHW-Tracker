@@ -151,7 +151,7 @@ data class WorkGroupEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, va
 @Entity(tableName = "work_group_members", foreignKeys = [ForeignKey(entity = WorkGroupEntity::class, parentColumns = ["id"], childColumns = ["workGroupId"], onDelete = ForeignKey.RESTRICT), ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT)], indices = [Index("workGroupId"), Index("workerId")])
 data class WorkGroupMemberEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workGroupId: Long, val workerId: Long, val startedAt: Long, val endedAt: Long? = null)
 
-@Entity(tableName = "attendance", foreignKeys = [ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT)], indices = [Index(value = ["projectId", "workerId", "workDate"], unique = true), Index("workDate"), Index(value = ["projectId", "workDate")])
+@Entity(tableName = "attendance", foreignKeys = [ForeignKey(entity = WorkerEntity::class, parentColumns = ["id"], childColumns = ["workerId"], onDelete = ForeignKey.RESTRICT)], indices = [Index(value = ["projectId", "workerId", "workDate"], unique = true), Index("workDate"), Index(value = ["projectId", "workDate"])])
 data class AttendanceEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val workerId: Long, val workDate: String, val status: AttendanceStatus, val recordedAt: Long, val note: String? = null, val projectId: Long? = null)
 
 @Entity(tableName = "daily_plans", indices = [Index(value = ["projectId", "planDate", "kind"], unique = true)])
@@ -1846,17 +1846,17 @@ abstract class ChwDao {
             }
             check(hasConfiguredFcu) { "This location has no configured FCU work scopes" }
         }
+        val projectId = checkNotNull(getProjectIdForLocation(locationId)) { "Work location is not attached to a project" }
         workerIds.forEach { id ->
             val worker = checkNotNull(getWorkerById(id)) { "Worker $id does not exist" }
             check(worker.archivedAt == null) { "Archived workers cannot be assigned" }
-            check(getAttendance(id, workDate)?.status == AttendanceStatus.PRESENT) {
-                "Only workers marked Present can receive an active assignment"
+            check(getAttendanceForProject(id, workDate, projectId)?.status == AttendanceStatus.PRESENT) {
+                "Only workers marked Present in this project can receive an active assignment"
             }
-            check(getActiveAssignment(id) == null) { "Worker ${worker.fullName} already has an active assignment" }
+            check(getActiveAssignmentForProject(id, projectId) == null) { "Worker ${worker.fullName} already has an active assignment in this project" }
             val latest = getLatestAssignment(id)
             com.example.chwtracker.domain.AssignmentTimelineRules.requireValidNewStart(startedAt, latest?.endedAt)
         }
-        val projectId = getProjectIdForLocation(locationId)
         val groupId = insertWorkGroupInternal(WorkGroupEntity(name = cleanName, createdAt = startedAt, projectId = projectId))
         workerIds.forEach { id ->
             insertWorkGroupMemberInternal(WorkGroupMemberEntity(workGroupId = groupId, workerId = id, startedAt = startedAt))

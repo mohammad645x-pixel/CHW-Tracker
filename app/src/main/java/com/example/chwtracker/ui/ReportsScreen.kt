@@ -1,5 +1,7 @@
 package com.example.chwtracker.ui
 
+import com.example.chwtracker.ProjectImportPreviewPanel
+
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument

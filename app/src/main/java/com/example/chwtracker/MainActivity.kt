@@ -256,6 +256,7 @@ private fun WorkHubScreen(
         loading = true
         error = null
         try {
+            initializeProjectWorkTracking(dao, projectId)
             openStages = dao.getCarryForwardStagesForProject(projectId)
         } catch (failure: Exception) {
             error = failure.message ?: "Work list could not be loaded"

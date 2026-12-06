@@ -22,7 +22,6 @@ class ProjectRepository(private val database: ChwAppDatabase) {
 
     suspend fun delete(projectId: Long) = database.withTransaction {
         require(database.structureDao().projectExists(projectId)) { "Project not found" }
-        val current = database.projectDao().observeProjectById(projectId)
         // Deletion is explicit and relies on the declared project foreign-key cascades.
         database.projectDao().deleteProject(
             ProjectEntity(id = projectId, projectCode = "", projectName = "",

@@ -33,7 +33,20 @@ jobs:
       - name: Assemble debug APK
         run: gradle --no-daemon assembleDebug
       - name: Run unit tests
-        run: gradle --no-daemon testDebugUnitTest
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            echo "Robolectric/unit test attempt ${attempt}/3"
+            if gradle --no-daemon testDebugUnitTest; then
+              exit 0
+            fi
+            if [ "${attempt}" -lt 3 ]; then
+              echo "Unit tests failed; waiting 15 seconds before retrying transient dependency downloads."
+              sleep 15
+            fi
+          done
+          echo "Unit tests failed after 3 attempts."
+          exit 1
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4

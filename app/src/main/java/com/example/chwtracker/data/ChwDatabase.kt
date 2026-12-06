@@ -1674,6 +1674,9 @@ abstract class ChwDao {
     @Query("SELECT * FROM teams ORDER BY name COLLATE NOCASE")
     abstract suspend fun getAllTeamsForReport(): List<TeamEntity>
 
+    @Query("SELECT * FROM teams WHERE projectId = :projectId ORDER BY name COLLATE NOCASE")
+    abstract suspend fun getAllTeamsForProjectReport(projectId: Long): List<TeamEntity>
+
     @Query("SELECT * FROM team_memberships WHERE teamId = :teamId AND endedAt IS NULL ORDER BY startedAt")
     abstract suspend fun getActiveTeamMembers(teamId: Long): List<TeamMembershipEntity>
 
@@ -2134,6 +2137,22 @@ abstract class ChwDao {
         ORDER BY ch.submittedAt DESC, ch.id DESC
     """)
     abstract suspend fun getHandoverReportRows(): List<HandoverReportRow>
+
+    @Query("""
+        SELECT ch.id AS handoverId, l.displayName AS locationName,
+               COALESCE(se.equipmentName, uf.label, wi.scopeKey) AS scopeName,
+               ch.kind AS kind, ch.status AS status, ch.submittedAt AS submittedAt,
+               ch.decidedAt AS decidedAt, ch.notes AS notes
+        FROM consultant_handovers ch
+        INNER JOIN work_items wi ON wi.id = ch.workItemId
+        LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId
+        LEFT JOIN unit_fcus uf ON uf.id = wi.fcuId
+        INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END
+        INNER JOIN site_areas sa ON sa.id = l.siteAreaId
+        WHERE sa.projectId = :projectId
+        ORDER BY ch.submittedAt DESC, ch.id DESC
+    """)
+    abstract suspend fun getHandoverReportRowsForProject(projectId: Long): List<HandoverReportRow>
 
     @Query("SELECT * FROM action_alerts WHERE resolvedAt IS NULL ORDER BY createdAt DESC LIMIT :limit")
     abstract suspend fun getOpenActionAlerts(limit: Int = 8): List<ActionAlertEntity>

@@ -194,6 +194,21 @@ fun WorkExecutionScreen(
     val completed = allStages.count { it.status == ExecutionStatus.COMPLETED }
     val progress = if (allStages.isEmpty()) 0f else completed.toFloat() / allStages.size
 
+    fun updateStage(stage: WorkStageExecutionEntity, status: ExecutionStatus, afterUpdate: suspend () -> Unit) {
+        scope.launch {
+            busy = true
+            try {
+                repository.updateStage(stage, status, System.currentTimeMillis())
+                afterUpdate()
+                message = "Stage updated successfully."
+            } catch (failure: Exception) {
+                message = failure.message ?: "Stage could not be updated."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = onBack) {
             Icon(Icons.Default.ArrowBack, contentDescription = null)

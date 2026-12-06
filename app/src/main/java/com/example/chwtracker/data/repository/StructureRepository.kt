@@ -142,7 +142,11 @@ class StructureRepository(private val database: ChwAppDatabase) {
         database.withTransaction {
             requireProject(projectId); require(item.id == 0L && item.projectId == projectId)
             require(dao.ownsUnit(projectId, item.unitId)) { "Unit belongs to another project or does not exist" }
-            item.roomId?.let { require(dao.ownsRoom(projectId, it)) { "Room belongs to another project or does not exist" } }
+            item.roomId?.let {
+                require(dao.ownsRoomForUnit(projectId, it, item.unitId)) {
+                    "Room must belong to the selected unit in this project"
+                }
+            }
             val id = dao.insertUnitFcu(item)
             record(projectId, "UNIT_FCU", id, item.fcuCode, "STRUCTURE_ADD", nowMillis)
             id
@@ -153,7 +157,11 @@ class StructureRepository(private val database: ChwAppDatabase) {
             requireProject(projectId)
             require(item.projectId == projectId && dao.ownsUnitFcu(projectId, item.id))
             require(dao.ownsUnit(projectId, item.unitId)) { "Unit belongs to another project or does not exist" }
-            item.roomId?.let { require(dao.ownsRoom(projectId, it)) { "Room belongs to another project or does not exist" } }
+            item.roomId?.let {
+                require(dao.ownsRoomForUnit(projectId, it, item.unitId)) {
+                    "Room must belong to the selected unit in this project"
+                }
+            }
             dao.updateUnitFcu(item)
             record(projectId, "UNIT_FCU", item.id, item.fcuCode, "STRUCTURE_EDIT", nowMillis)
         }

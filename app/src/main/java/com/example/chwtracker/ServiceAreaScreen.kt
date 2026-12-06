@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -316,6 +318,7 @@ private fun ServiceWorkStageRow(
     busy: Boolean,
     onStatus: (ExecutionStatus) -> Unit
 ) {
+    var confirmReopen by remember(title) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.bodyMedium)
@@ -327,10 +330,22 @@ private fun ServiceWorkStageRow(
                     Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.COMPLETED) }) { Text("Complete") }
                 }
             } else {
-                Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.IN_PROGRESS) }) {
-                    Text("Reopen")
-                }
+                Button(enabled = !busy, onClick = { confirmReopen = true }) { Text("Reopen") }
             }
         }
+    }
+    if (confirmReopen) {
+        AlertDialog(
+            onDismissRequest = { confirmReopen = false },
+            title = { Text("Reopen completed stage?") },
+            text = { Text("The stage will return to In Progress. Its previous completion remains in the activity history.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReopen = false
+                    onStatus(ExecutionStatus.IN_PROGRESS)
+                }) { Text("Reopen") }
+            },
+            dismissButton = { TextButton(onClick = { confirmReopen = false }) { Text("Cancel") } }
+        )
     }
 }

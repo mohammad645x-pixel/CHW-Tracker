@@ -101,7 +101,7 @@ class ProjectImportValidatorTest {
 
     @Test fun unitTypeIsTakenFromWorkbookInsteadOfFloorNumber() {
         val draft = validDraft().copy(units = listOf(
-            UnitRow("T01", 3, "TH-B2", ImportedUnitType.TOWNHOUSE, 12)
+            UnitRow("T01", 3, "TH-B2", "TOWNHOUSE", 12)
         ), unitFcus = listOf(
             UnitFcuRow("T01", 3, "TH-B2", "LIVING", "Living", null, 13)
         ))

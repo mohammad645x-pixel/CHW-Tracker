@@ -326,6 +326,10 @@ private fun ServiceWorkStageRow(
                     Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.ON_HOLD) }) { Text("Hold") }
                     Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.COMPLETED) }) { Text("Complete") }
                 }
+            } else {
+                Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.IN_PROGRESS) }) {
+                    Text("Reopen")
+                }
             }
         }
     }

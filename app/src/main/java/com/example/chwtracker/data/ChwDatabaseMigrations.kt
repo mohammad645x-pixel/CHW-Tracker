@@ -84,3 +84,21 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         database.execSQL("UPDATE locations SET type = 'UNIT' WHERE type IN ('APARTMENT', 'TOWNHOUSE')")
     }
 }
+
+/**
+ * Adds explicit project ownership to workforce records. Existing records are
+ * retained with a NULL projectId because their original project cannot always
+ * be inferred safely from historical data.
+ */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL("ALTER TABLE teams ADD COLUMN projectId INTEGER")
+        database.execSQL("ALTER TABLE work_groups ADD COLUMN projectId INTEGER")
+        database.execSQL("ALTER TABLE attendance ADD COLUMN projectId INTEGER")
+        database.execSQL("ALTER TABLE daily_plans ADD COLUMN projectId INTEGER")
+        database.execSQL("CREATE INDEX IF NOT EXISTS index_teams_projectId ON teams(projectId)")
+        database.execSQL("CREATE INDEX IF NOT EXISTS index_work_groups_projectId ON work_groups(projectId)")
+        database.execSQL("CREATE INDEX IF NOT EXISTS index_attendance_projectId_workDate ON attendance(projectId, workDate)")
+        database.execSQL("CREATE INDEX IF NOT EXISTS index_daily_plans_projectId_planDate_kind ON daily_plans(projectId, planDate, kind)")
+    }
+}

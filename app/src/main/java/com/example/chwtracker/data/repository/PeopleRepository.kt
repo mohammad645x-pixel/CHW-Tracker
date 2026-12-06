@@ -109,4 +109,29 @@ class PeopleRepository(private val database: ChwAppDatabase) {
             assignment.locationCode, nowMillis, "Worker assignment created")
         id
     }
+
+    suspend fun deleteTeam(projectId: Long, teamId: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
+        requireProject(projectId); val team = people.getTeam(projectId, teamId) ?: throw IllegalArgumentException("Team not found")
+        val detachedWorkers = people.clearWorkersTeam(projectId, teamId)
+        val detachedAssignments = people.clearAssignmentsTeam(projectId, teamId)
+        check(people.deleteTeam(projectId, teamId) == 1)
+        record(projectId, "TEAM_DELETE", "TEAM", teamId, team.teamName, nowMillis, "Team deleted; detached $detachedWorkers workers and $detachedAssignments assignments")
+    }
+
+    suspend fun deleteWorker(projectId: Long, workerId: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
+        requireProject(projectId); val worker = people.getWorker(projectId, workerId) ?: throw IllegalArgumentException("Worker not found")
+        val assignments = people.getAssignmentsForWorker(projectId, workerId)
+        assignments.forEach { assignment ->
+            record(projectId, "WORKER_ASSIGNMENT_DELETE", "WORKER_ASSIGNMENT", assignment.id, assignment.locationCode, nowMillis, "Assignment removed with worker ${worker.fullName}")
+        }
+        check(people.deleteWorker(projectId, workerId) == 1)
+        record(projectId, "WORKER_DELETE", "WORKER", workerId, worker.workerCode.ifBlank { worker.fullName }, nowMillis, "Worker deleted; ${assignments.size} assignments removed")
+    }
+
+    suspend fun deleteAssignment(projectId: Long, assignmentId: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
+        requireProject(projectId); val assignment = people.getAssignment(projectId, assignmentId) ?: throw IllegalArgumentException("Assignment not found")
+        check(people.deleteAssignment(projectId, assignmentId) == 1)
+        record(projectId, "WORKER_ASSIGNMENT_DELETE", "WORKER_ASSIGNMENT", assignmentId, assignment.locationCode, nowMillis, "Worker assignment deleted")
+    }
 }
+

@@ -16,6 +16,24 @@ class WorkStageRepository(
     private val structure get() = database.structureDao()
     private val logs get() = database.activityLogDao()
 
+
+    suspend fun transitionStage(projectId: Long, stageId: Long, newStatus: String, nowMillis: Long = System.currentTimeMillis()) {
+        database.withTransaction {
+            require(projectId > 0L && stageId > 0L)
+            val stage = stages.getStage(projectId, stageId) ?: throw IllegalArgumentException("Stage not found in the selected project")
+            val action = ALLOWED_TRANSITIONS[stage.workStatus]?.get(newStatus)
+                ?: throw IllegalArgumentException("Invalid stage transition: ${stage.workStatus} -> $newStatus")
+            val changed = stages.transitionStageStatus(projectId, stageId, stage.workStatus, newStatus, nowMillis)
+            check(changed == 1) { "Stage changed before the transition could be saved" }
+            logs.insertLog(ActivityLogEntity(
+                projectId = projectId, actionType = action, affectedEntityType = "WORK_STAGE",
+                affectedEntityId = stage.id, affectedCode = stage.targetCode,
+                details = "Stage ${stage.stageCode}: ${stage.workStatus} -> $newStatus",
+                timestampMillis = nowMillis
+            ))
+        }
+    }
+
     suspend fun reopenCompletedStage(
         projectId: Long,
         stageId: Long,
@@ -154,6 +172,12 @@ class WorkStageRepository(
 
     companion object {
         private const val STATUS_COMPLETED = "COMPLETED"
+        private val ALLOWED_TRANSITIONS = mapOf(
+            "NOT_READY" to mapOf("READY" to "STAGE_READY"),
+            "READY" to mapOf("IN_PROGRESS" to "STAGE_START"),
+            "IN_PROGRESS" to mapOf("ON_HOLD" to "STAGE_HOLD", "COMPLETED" to "STAGE_COMPLETE"),
+            "ON_HOLD" to mapOf("IN_PROGRESS" to "STAGE_RESUME")
+        )
         private const val STATUS_SUBMITTED = "SUBMITTED"
         private const val STATUS_APPROVED = "APPROVED"
         private const val PIPE_SCOPE_STAGE_CODE = "PIPE_SCOPE"

@@ -183,4 +183,39 @@ class StructureRepository(private val database: ChwAppDatabase) {
             dao.updateServiceEquipment(item)
             record(projectId, "SERVICE_EQUIPMENT", item.id, item.equipmentCode, "STRUCTURE_EDIT", nowMillis)
         }
+
+    suspend fun deleteServiceLevel(projectId: Long, id: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
+        requireProject(projectId); val item = dao.getServiceLevel(projectId, id) ?: throw IllegalArgumentException("Service level not found")
+        check(dao.deleteServiceLevel(projectId, id) == 1); record(projectId, "SERVICE_LEVEL", id, item.levelCode, "STRUCTURE_DELETE", nowMillis)
+    }
+    suspend fun deleteServiceZone(projectId: Long, id: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
+        requireProject(projectId); val item = dao.getServiceZone(projectId, id) ?: throw IllegalArgumentException("Service zone not found")
+        check(dao.deleteServiceZone(projectId, id) == 1); record(projectId, "SERVICE_ZONE", id, item.zoneCode, "STRUCTURE_DELETE", nowMillis)
+    }
+    suspend fun deleteTower(projectId: Long, id: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
+        requireProject(projectId); val item = dao.getTower(projectId, id) ?: throw IllegalArgumentException("Tower not found")
+        check(dao.deleteTower(projectId, id) == 1); record(projectId, "TOWER", id, item.towerCode, "STRUCTURE_DELETE", nowMillis)
+    }
+    suspend fun deleteFloor(projectId: Long, id: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
+        requireProject(projectId); val item = dao.getFloor(projectId, id) ?: throw IllegalArgumentException("Floor not found")
+        check(dao.deleteFloor(projectId, id) == 1); record(projectId, "FLOOR", id, item.floorCode, "STRUCTURE_DELETE", nowMillis)
+    }
+    suspend fun deleteUnit(projectId: Long, id: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
+        requireProject(projectId); val item = dao.getUnit(projectId, id) ?: throw IllegalArgumentException("Unit not found")
+        check(dao.deleteUnit(projectId, id) == 1); record(projectId, "UNIT", id, item.unitCode, "STRUCTURE_DELETE", nowMillis)
+    }
+    suspend fun deleteRoom(projectId: Long, id: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
+        requireProject(projectId); val item = dao.getRoom(projectId, id) ?: throw IllegalArgumentException("Room not found")
+        check(dao.deleteRoom(projectId, id) == 1); record(projectId, "ROOM", id, item.roomCode.ifBlank { item.roomName }, "STRUCTURE_DELETE", nowMillis)
+    }
+    suspend fun deleteUnitFcu(projectId: Long, id: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
+        requireProject(projectId); val item = dao.getUnitFcu(projectId, id) ?: throw IllegalArgumentException("FCU not found")
+        check(dao.deleteUnitFcu(projectId, id) == 1); record(projectId, "UNIT_FCU", id, item.fcuCode, "STRUCTURE_DELETE", nowMillis)
+    }
+    suspend fun deleteServiceEquipment(projectId: Long, id: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
+        requireProject(projectId); val item = dao.getServiceEquipment(projectId, id) ?: throw IllegalArgumentException("Equipment not found")
+        check(dao.deleteServiceEquipment(projectId, id) == 1); record(projectId, "SERVICE_EQUIPMENT", id, item.equipmentCode, "STRUCTURE_DELETE", nowMillis)
+    }
+
 }
+

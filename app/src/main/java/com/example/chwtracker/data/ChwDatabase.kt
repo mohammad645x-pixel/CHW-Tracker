@@ -1980,7 +1980,6 @@ abstract class ChwDao {
             e.relatedType = 'PROJECT' AND e.relatedId = :projectId
             OR EXISTS(SELECT 1 FROM locations l INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE l.id = e.locationId AND sa.projectId = :projectId)
             OR EXISTS(SELECT 1 FROM teams t WHERE t.id = e.teamId AND t.projectId = :projectId)
-            OR EXISTS(SELECT 1 FROM worker_assignments wa INNER JOIN locations l ON l.id = wa.locationId INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE wa.workerId = e.workerId AND sa.projectId = :projectId)
             OR EXISTS(SELECT 1 FROM attendance a WHERE a.workerId = e.workerId AND a.projectId = :projectId)
         ORDER BY e.occurredAt DESC, e.id DESC LIMIT :limit
     """)

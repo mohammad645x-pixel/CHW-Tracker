@@ -31,7 +31,7 @@ class XlsxProjectWorkbookTemplateWriter {
             listOf("Key", "Value"),
             listOf("TemplateVersion", "1"),
             listOf("WorkbookPurpose", "CHW Tracker Project Import"),
-            listOf("Notes", "Fill the Project row. Service levels and Parts are editable: add or remove rows to match the project. UnitType is project-defined free text (for example APARTMENT, TOWNHOUSE, VILLA or STUDIO); UnitCode is the unit name/code.")
+            listOf("Notes", "Fill the Project row. Service levels, Parts, Towers and Floors are project-specific: add or remove rows to match the project. FloorNumber must be non-zero; use negative numbers for basements. UnitType is project-defined free text (for example APARTMENT, TOWNHOUSE, VILLA or STUDIO); UnitCode is the unit name/code.")
         )
         val project = listOf(
             listOf("ProjectCode", "ProjectName", "Description"),

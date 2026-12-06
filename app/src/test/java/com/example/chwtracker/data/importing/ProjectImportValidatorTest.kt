@@ -12,14 +12,18 @@ class ProjectImportValidatorTest {
         val levels = listOf(
             ServiceLevelRow("GF", "Ground Floor", 2),
             ServiceLevelRow("P01", "Podium 01", 3),
-            ServiceLevelRow("P02", "Podium 02", 4)
+            ServiceLevelRow("P02", "Podium 02", 4),
+            ServiceLevelRow("RT", "Roof", 5)
         )
-        val zones = levels.flatMap { level ->
-            (1..15).map { part ->
-                val code = "Part %02d".format(part)
-                ServiceZoneRow(level.code, code, code, 2 + part)
-            }
-        }
+        val zones = listOf(
+            ServiceZoneRow("GF", "Part 01", "Part 01", 2),
+            ServiceZoneRow("P01", "Part 01", "Part 01", 3),
+            ServiceZoneRow("P01", "Part 02", "Part 02", 4),
+            ServiceZoneRow("P02", "Part 01", "Part 01", 5),
+            ServiceZoneRow("RT", "Part 01", "Part 01", 6),
+            ServiceZoneRow("RT", "Part 02", "Part 02", 7),
+            ServiceZoneRow("RT", "Part 03", "Part 03", 8)
+        )
         val towers = (1..6).map { TowerRow("T%02d".format(it), "Tower $it", it + 1) }
         val floors = towers.flatMap { tower ->
             (1..13).map { FloorRow(tower.code, it, "Floor $it", it + 1) }
@@ -75,11 +79,17 @@ class ProjectImportValidatorTest {
         assertFalse(ProjectImportValidator().validate(validDraft(equipmentZone = "Part 99")).isValid)
     }
 
-    @Test fun unitTypeMustMatchFloorNumber() {
+    @Test fun fourServiceLevelsWithDifferentPartCountsAreAccepted() {
+        assertTrue(ProjectImportValidator().validate(validDraft()).isValid)
+    }
+
+    @Test fun unitTypeIsTakenFromWorkbookInsteadOfFloorNumber() {
         val draft = validDraft().copy(units = listOf(
-            UnitRow("T01", 3, "0301", ImportedUnitType.TOWNHOUSE, 12)
+            UnitRow("T01", 3, "TH-B2", ImportedUnitType.TOWNHOUSE, 12)
+        ), unitFcus = listOf(
+            UnitFcuRow("T01", 3, "TH-B2", "LIVING", "Living", null, 13)
         ))
-        assertFalse(ProjectImportValidator().validate(draft).isValid)
+        assertTrue(ProjectImportValidator().validate(draft).isValid)
     }
 
     @Test fun apartmentRejectsRoomOutsideFixedCatalog() {

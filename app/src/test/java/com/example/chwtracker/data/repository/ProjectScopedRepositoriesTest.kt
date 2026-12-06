@@ -61,6 +61,7 @@ class ProjectScopedRepositoriesTest {
         }
         // Unit code and type remain separate, open text values.
         structure.addUnit(a, UnitEntity(projectId = a, floorId = floorA, unitCode = "TH-B2", unitType = "CUSTOM_TYPE"))
+        Unit // Keep this JUnit @Test method's JVM return type void.
     }
 
     @Test fun workerTeamAndAssignmentCannotCrossProjects() = runBlocking {

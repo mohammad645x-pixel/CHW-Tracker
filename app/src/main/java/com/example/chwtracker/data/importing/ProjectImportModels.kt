@@ -1,7 +1,6 @@
 package com.example.chwtracker.data.importing
 
 enum class ImportedEquipmentType { FCU, FAHU, AHU }
-enum class ImportedUnitType { APARTMENT, TOWNHOUSE }
 enum class ImportIssueSeverity { ERROR, WARNING }
 
 data class ProjectImportDraft(
@@ -26,7 +25,7 @@ data class UnitRow(
     val towerCode: String,
     val floorNumber: Int,
     val unitCode: String,
-    val unitType: ImportedUnitType,
+    val unitType: String,
     val excelRow: Int
 )
 data class UnitFcuRow(

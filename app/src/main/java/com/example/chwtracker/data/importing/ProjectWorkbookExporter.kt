@@ -11,11 +11,13 @@ import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+enum class ProjectExportMode { SIMPLE, FULL }
+
 /** Exports one selected project, including its live work-stage progress and handover history. */
 class ProjectWorkbookExporter(private val dao: ChwDao) {
     private data class Sheet(val name: String, val rows: List<List<String?>>)
 
-    suspend fun write(projectId: Long, output: OutputStream) {
+    suspend fun write(projectId: Long, output: OutputStream, mode: ProjectExportMode = ProjectExportMode.FULL) {
         val project = checkNotNull(dao.getProjectById(projectId)) { "Selected project is unavailable." }
         val identity = dao.getProjectImportIdentity(projectId)
         val areas = dao.getSiteAreas(projectId)
@@ -111,7 +113,31 @@ class ProjectWorkbookExporter(private val dao: ChwDao) {
         val totalStages = stageRows.size
         val overallPercent = if (totalStages == 0) 0 else completedStages * 100 / totalStages
 
-        val sheets = listOf(
+        val simpleStructure = mutableListOf<List<String?>>(
+            listOf("Record Type", "Tower", "Floor", "Unit", "Unit Type", "Room", "FCU", "Equipment", "Equipment Type", "Service Level", "Zone", "Description")
+        )
+        towers.drop(1).forEach { row -> simpleStructure += listOf("Tower", row.getOrNull(0), "", "", "", "", "", "", "", "", "", "") }
+        floors.drop(1).forEach { row -> simpleStructure += listOf("Floor", row.getOrNull(0), row.getOrNull(2), "", "", "", "", "", "", "", "", "") }
+        units.drop(1).forEach { row -> simpleStructure += listOf("Unit", row.getOrNull(0), row.getOrNull(1), row.getOrNull(2), row.getOrNull(3), "", "", "", "", "", "", "") }
+        fcus.drop(1).forEach { row -> simpleStructure += listOf("FCU", row.getOrNull(0), row.getOrNull(1), row.getOrNull(2), "", row.getOrNull(4), row.getOrNull(5), "", "", "", "", "") }
+        equipment.drop(1).forEach { row -> simpleStructure += listOf("Equipment", "", "", "", "", "", "", row.getOrNull(0), row.getOrNull(1), row.getOrNull(2), row.getOrNull(3), row.getOrNull(4)) }
+
+        val simpleSummary = listOf(
+            listOf("Project Summary", "Value"),
+            listOf("Project Name", project.name),
+            listOf("Project Code", identity?.projectCode.orEmpty()),
+            listOf("Overall Completion", "$overallPercent%"),
+            listOf("Total Work Stages", totalStages.toString()),
+            listOf("Completed", completedStages.toString()),
+            listOf("In Progress", inProgressStages.toString()),
+            listOf("On Hold", onHoldStages.toString()),
+            listOf("Ready", readyStages.toString()),
+            listOf("Not Ready", notReadyStages.toString()),
+            listOf("Towers", (towers.size - 1).toString()),
+            listOf("Units", (units.size - 1).toString()),
+            listOf("Service Equipment", (equipment.size - 1).toString())
+        )
+        val fullSheets = listOf(
             Sheet("Instructions", listOf(
                 listOf("Key", "Value"),
                 listOf("TemplateVersion", "1"),
@@ -140,7 +166,13 @@ class ProjectWorkbookExporter(private val dao: ChwDao) {
             Sheet("ConsultantHandovers", handovers),
             Sheet("ActivityLog", activity)
         )
-        writeWorkbook(sheets, output)
+        val simpleSheets = listOf(
+            Sheet("Project Summary", simpleSummary),
+            Sheet("Work Progress", progress),
+            Sheet("Equipment & Units", simpleStructure),
+            Sheet("Consultant Handover", handovers)
+        )
+        writeWorkbook(if (mode == ProjectExportMode.SIMPLE) simpleSheets else fullSheets, output)
     }
 
     private fun formatTimestamp(value: Long): String =

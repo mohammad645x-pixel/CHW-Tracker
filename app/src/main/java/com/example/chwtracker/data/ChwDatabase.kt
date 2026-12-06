@@ -1989,6 +1989,52 @@ abstract class ChwDao {
     abstract suspend fun getDashboardCounts(workDate: String): DashboardCounts
 
     @Query("""
+        SELECT
+            (SELECT COUNT(DISTINCT w.id) FROM workers w
+                WHERE w.archivedAt IS NULL AND (
+                    EXISTS(SELECT 1 FROM team_memberships tm INNER JOIN teams t ON t.id = tm.teamId WHERE tm.workerId = w.id AND t.projectId = :projectId)
+                    OR EXISTS(SELECT 1 FROM worker_assignments wa INNER JOIN locations l ON l.id = wa.locationId INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE wa.workerId = w.id AND sa.projectId = :projectId)
+                    OR EXISTS(SELECT 1 FROM attendance a WHERE a.workerId = w.id AND a.projectId = :projectId)
+                )) AS totalWorkers,
+            (SELECT COUNT(*) FROM worker_assignments wa INNER JOIN locations l ON l.id = wa.locationId INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE wa.endedAt IS NULL AND sa.projectId = :projectId) AS assignedWorkers,
+            (SELECT COUNT(*) FROM work_groups WHERE projectId = :projectId AND endedAt IS NULL) AS activeWorkGroups,
+            (SELECT COUNT(*) FROM teams WHERE projectId = :projectId AND archivedAt IS NULL) AS activeTeams,
+            (SELECT COUNT(*) FROM locations l INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE sa.projectId = :projectId AND l.archivedAt IS NULL AND l.type = 'UNIT') AS totalUnits,
+            (SELECT COUNT(*) FROM location_controls lc INNER JOIN locations l ON l.id = lc.locationId INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE sa.projectId = :projectId AND lc.isReady = 1 AND l.archivedAt IS NULL) AS readyLocations,
+            (SELECT COUNT(*) FROM work_stage_executions wse INNER JOIN work_items wi ON wi.id = wse.workItemId LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE sa.projectId = :projectId AND wse.status = 'IN_PROGRESS') AS inProgressStages,
+            (SELECT COUNT(*) FROM work_stage_executions wse INNER JOIN work_items wi ON wi.id = wse.workItemId LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE sa.projectId = :projectId AND wse.status = 'ON_HOLD') AS onHoldStages,
+            (SELECT COUNT(*) FROM work_stage_executions wse INNER JOIN work_items wi ON wi.id = wse.workItemId LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE sa.projectId = :projectId AND wse.status = 'COMPLETED') AS completedStages,
+            (SELECT COUNT(*) FROM attendance WHERE projectId = :projectId AND workDate = :workDate AND status = 'PRESENT') AS presentToday,
+            (SELECT COUNT(*) FROM attendance WHERE projectId = :projectId AND workDate = :workDate AND status = 'ABSENT') AS absentToday,
+            (SELECT COUNT(*) FROM action_alerts aa WHERE aa.resolvedAt IS NULL AND (
+                (aa.relatedType = 'LOCATION' AND EXISTS(SELECT 1 FROM locations l INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE l.id = aa.relatedId AND sa.projectId = :projectId))
+                OR (aa.relatedType = 'WORK_STAGE' AND EXISTS(SELECT 1 FROM work_stage_executions wse INNER JOIN work_items wi ON wi.id = wse.workItemId LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE wse.id = aa.relatedId AND sa.projectId = :projectId))
+                OR (aa.relatedType = 'CONSULTANT_HANDOVER' AND EXISTS(SELECT 1 FROM consultant_handovers ch INNER JOIN work_items wi ON wi.id = ch.workItemId LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE ch.id = aa.relatedId AND sa.projectId = :projectId))
+            )) AS openAlerts
+    """)
+    abstract suspend fun getDashboardCountsForProject(projectId: Long, workDate: String): DashboardCounts
+
+    @Query("""
+        SELECT * FROM action_alerts aa WHERE aa.resolvedAt IS NULL AND (
+            (aa.relatedType = 'LOCATION' AND EXISTS(SELECT 1 FROM locations l INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE l.id = aa.relatedId AND sa.projectId = :projectId))
+            OR (aa.relatedType = 'WORK_STAGE' AND EXISTS(SELECT 1 FROM work_stage_executions wse INNER JOIN work_items wi ON wi.id = wse.workItemId LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE wse.id = aa.relatedId AND sa.projectId = :projectId))
+            OR (aa.relatedType = 'CONSULTANT_HANDOVER' AND EXISTS(SELECT 1 FROM consultant_handovers ch INNER JOIN work_items wi ON wi.id = ch.workItemId LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE ch.id = aa.relatedId AND sa.projectId = :projectId))
+        ) ORDER BY aa.createdAt DESC LIMIT :limit
+    """)
+    abstract suspend fun getOpenActionAlertsForProject(projectId: Long, limit: Int = 8): List<ActionAlertEntity>
+
+    @Query("""
+        SELECT * FROM activity_events e WHERE
+            e.relatedType = 'PROJECT' AND e.relatedId = :projectId
+            OR EXISTS(SELECT 1 FROM locations l INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE l.id = e.locationId AND sa.projectId = :projectId)
+            OR EXISTS(SELECT 1 FROM teams t WHERE t.id = e.teamId AND t.projectId = :projectId)
+            OR EXISTS(SELECT 1 FROM worker_assignments wa INNER JOIN locations l ON l.id = wa.locationId INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE wa.workerId = e.workerId AND sa.projectId = :projectId)
+            OR EXISTS(SELECT 1 FROM attendance a WHERE a.workerId = e.workerId AND a.projectId = :projectId)
+        ORDER BY e.occurredAt DESC, e.id DESC LIMIT :limit
+    """)
+    abstract suspend fun getRecentActivityEventsForProject(projectId: Long, limit: Int = 8): List<ActivityEventEntity>
+
+    @Query("""
         SELECT l.id AS relatedId, l.displayName AS message
         FROM locations l
         INNER JOIN location_controls lc ON lc.locationId = l.id

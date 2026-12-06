@@ -23,13 +23,16 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Configure stable APK signing
-        if: ${{ secrets.CHW_TRACKER_KEYSTORE_BASE64 != '' }}
         env:
           CHW_TRACKER_KEYSTORE_BASE64: ${{ secrets.CHW_TRACKER_KEYSTORE_BASE64 }}
         run: |
-          mkdir -p "$RUNNER_TEMP/chw-signing"
-          echo "$CHW_TRACKER_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/chw-signing/upload.jks"
-          chmod 600 "$RUNNER_TEMP/chw-signing/upload.jks"
+          if [ -n "$CHW_TRACKER_KEYSTORE_BASE64" ]; then
+            mkdir -p "$RUNNER_TEMP/chw-signing"
+            echo "$CHW_TRACKER_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/chw-signing/upload.jks"
+            chmod 600 "$RUNNER_TEMP/chw-signing/upload.jks"
+          else
+            echo "Stable signing secret not configured; using temporary debug signing for this build."
+          fi
       - name: Assemble debug APK
         env:
           CHW_KEYSTORE_PATH: ${{ runner.temp }}/chw-signing/upload.jks

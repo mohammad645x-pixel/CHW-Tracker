@@ -1848,7 +1848,6 @@ abstract class ChwDao {
             }
             check(hasConfiguredFcu) { "This location has no configured FCU work scopes" }
         }
-        val projectId = checkNotNull(getProjectIdForLocation(locationId)) { "Work location is not attached to a project" }
         workerIds.forEach { id ->
             val worker = checkNotNull(getWorkerById(id)) { "Worker $id does not exist" }
             check(worker.archivedAt == null) { "Archived workers cannot be assigned" }

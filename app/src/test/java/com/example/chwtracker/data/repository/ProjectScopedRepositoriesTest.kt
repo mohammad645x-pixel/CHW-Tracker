@@ -106,6 +106,18 @@ class ProjectScopedRepositoriesTest {
         mustReject {
             structure.addUnitFcu(a, UnitFcuEntity(projectId = a, unitId = unitA, roomId = roomB, fcuCode = "FCU-X"))
         }
+        // A room in the same project is still invalid when it belongs to a different unit.
+        val otherUnitA = structure.addUnit(a, UnitEntity(
+            projectId = a, floorId = floorA, unitCode = "A-102", unitType = "APARTMENT"
+        ))
+        val otherRoomA = structure.addRoom(a, RoomEntity(
+            projectId = a, unitId = otherUnitA, roomName = "Bedroom"
+        ))
+        mustReject {
+            structure.addUnitFcu(a, UnitFcuEntity(
+                projectId = a, unitId = unitA, roomId = otherRoomA, fcuCode = "FCU-WRONG-UNIT"
+            ))
+        }
         mustReject {
             structure.updateUnit(a, UnitEntity(
                 id = unitB, projectId = a, floorId = floorA, unitCode = "B-101", unitType = "VILLA"

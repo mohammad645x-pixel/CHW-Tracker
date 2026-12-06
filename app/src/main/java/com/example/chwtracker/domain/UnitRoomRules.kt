@@ -28,6 +28,14 @@ object UnitRoomRules {
 
     fun apartmentRoomOptions(): List<String> = apartmentCatalog.map(CatalogRoom::label)
 
+    /** Flexible room catalog independent of the project-defined unit type. */
+    fun buildCustomRooms(roomNames: List<String>): List<UnitRoomDraft> {
+        val cleaned = roomNames.map(String::trim)
+        require(cleaned.none(String::isBlank)) { "Room names cannot be blank" }
+        require(cleaned.size == cleaned.distinctBy { it.lowercase(Locale.ROOT) }.size) { "Room names must be unique" }
+        return cleaned.map { name -> UnitRoomDraft("CUSTOM:${name.lowercase(Locale.ROOT)}", name, true) }
+    }
+
     fun buildRooms(
         unitType: UnitType,
         selectedApartmentRooms: List<String> = emptyList(),

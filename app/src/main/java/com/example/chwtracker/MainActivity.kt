@@ -175,7 +175,8 @@ private fun ChwTrackerApp() {
                                     selectedTab = 3
                                     unitsArea = "residential"
                                     workArea = "overview"
-                                }
+                                },
+                                onOpenPeople = { selectedTab = 2 }
                             )
                             "residential" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(onClick = { workArea = "residential-work"; pendingLocationId = null }) {

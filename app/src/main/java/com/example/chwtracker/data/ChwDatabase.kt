@@ -1311,6 +1311,7 @@ abstract class ChwDao {
             check(location.archivedAt == null && location.type in setOf(LocationType.ZONE, LocationType.UNIT, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
                 "Choose an active Part/Zone, Apartment or Townhouse"
             }
+            check(getProjectIdForLocation(location.id) == projectId) { "A daily plan cannot contain locations from another project" }
             val stages = if (draft.workType == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES else WorkTrackingRepository.FCU_STAGES
             require(draft.stageKey in stages) { "A planned stage does not match its work type" }
             if (draft.workItemId != null) {
@@ -1838,6 +1839,7 @@ abstract class ChwDao {
             check(scopeLocationId == locationId && scope.workType == workType) { "Selected work scope does not belong to this location and work type" }
             check(findWorkStage(workItemId, stageKey.trim())?.status in listOf(ExecutionStatus.IN_PROGRESS, ExecutionStatus.ON_HOLD)) { "The selected unfinished work stage is no longer available to carry forward" }
         }
+        val projectId = checkNotNull(getProjectIdForLocation(locationId)) { "Work location is not attached to a project" }
         if (workType == WorkType.FCU) {
             val hasConfiguredFcu = when (targetLocation.type) {
                 LocationType.ZONE -> getServiceEquipmentForZone(locationId).any { it.equipmentType == ServiceEquipmentType.FCU }

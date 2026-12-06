@@ -99,10 +99,64 @@ class WorkStageRepository(
         }
     }
 
+    /**
+     * Records consultant approval of Pipe Scope and mirrors that approval onto
+     * the exact project-scoped target used by the Valve Package gate.
+     */
+    suspend fun approvePipeScope(
+        projectId: Long,
+        stageId: Long,
+        nowMillis: Long
+    ) {
+        database.withTransaction {
+            val stage = stages.getStage(projectId, stageId)
+                ?: throw IllegalArgumentException("Stage not found in the selected project")
+
+            require(stage.stageCode == PIPE_SCOPE_STAGE_CODE) {
+                "Only a Pipe Scope stage can approve Pipe Scope"
+            }
+            require(stage.consultantStatus == STATUS_SUBMITTED) {
+                "Pipe Scope must be submitted before it can be approved"
+            }
+
+            val approvedRows = when (stage.targetType) {
+                TARGET_UNIT_FCU ->
+                    structure.setFcuPipeScopeApproved(projectId, stage.targetId, true)
+                TARGET_SERVICE_EQUIPMENT ->
+                    structure.setEquipmentPipeScopeApproved(projectId, stage.targetId, true)
+                else -> 0
+            }
+            check(approvedRows == 1) {
+                "Pipe Scope target was not found in the selected project"
+            }
+
+            val updatedRows = stages.updateConsultantStatus(
+                projectId = projectId,
+                stageId = stageId,
+                newConsultantStatus = STATUS_APPROVED,
+                nowMillis = nowMillis
+            )
+            check(updatedRows == 1) { "Pipe Scope approval could not be saved" }
+
+            logs.insertLog(
+                ActivityLogEntity(
+                    projectId = projectId,
+                    actionType = "CONSULTANT_APPROVE",
+                    affectedEntityType = "WORK_STAGE",
+                    affectedEntityId = stage.id,
+                    affectedCode = stage.targetCode,
+                    details = "Approved Pipe Scope: ${stage.stageCode}",
+                    timestampMillis = nowMillis
+                )
+            )
+        }
+    }
+
     companion object {
         private const val STATUS_COMPLETED = "COMPLETED"
         private const val STATUS_SUBMITTED = "SUBMITTED"
         private const val STATUS_APPROVED = "APPROVED"
+        private const val PIPE_SCOPE_STAGE_CODE = "PIPE_SCOPE"
         private const val TARGET_UNIT_FCU = "UNIT_FCU"
         private const val TARGET_SERVICE_EQUIPMENT = "SERVICE_EQUIPMENT"
 

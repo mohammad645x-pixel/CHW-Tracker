@@ -7,7 +7,7 @@ import org.junit.Test
 class ProjectImportValidatorTest {
     private fun validDraft(
         equipmentName: String = "AHU-Podium01-Part04",
-        equipmentZone: String = "Part 04"
+        equipmentZone: String = "Part 02"
     ): ProjectImportDraft {
         val levels = listOf(
             ServiceLevelRow("GF", "Ground Floor", 2),
@@ -64,7 +64,7 @@ class ProjectImportValidatorTest {
     }
 
     @Test fun nonNumericDistinctiveEquipmentNameIsAccepted() {
-        assertTrue(ProjectImportValidator().validate(validDraft("Fresh-Air-East", "Part 04")).isValid)
+        assertTrue(ProjectImportValidator().validate(validDraft("Fresh-Air-East", "Part 02")).isValid)
     }
 
     @Test fun duplicateEquipmentNamesAreRejectedCaseInsensitively() {

@@ -173,7 +173,7 @@ interface WorkStageDao {
         stageId: Long,
         newConsultantStatus: String,
         nowMillis: Long
-    )
+    ): Int
 }
 
 @Dao

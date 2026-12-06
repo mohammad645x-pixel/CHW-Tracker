@@ -122,8 +122,19 @@ class ProjectScopedRepositoriesTest {
             projectId = b, teamId = teamB, fullName = "Worker B", tradeRole = "Fitter", createdAtMillis = 1
         ))
 
-        mustReject { people.updateTeam(a, teamB.copy(projectId = a)) }
-        mustReject { people.updateWorker(a, workerB.copy(projectId = a)) }
+        // addTeam/addWorker return generated Long IDs, so construct forged update
+        // payloads explicitly while preserving the foreign project's entity IDs.
+        mustReject {
+            people.updateTeam(a, TeamEntity(
+                id = teamB, projectId = a, teamName = "Forged Team B"
+            ))
+        }
+        mustReject {
+            people.updateWorker(a, WorkerEntity(
+                id = workerB, projectId = a, teamId = teamB,
+                fullName = "Forged Worker B", tradeRole = "Fitter", createdAtMillis = 1
+            ))
+        }
 
         val stageB = WorkStageEntity(
             projectId = b, workCategory = "SERVICE", targetType = "SERVICE_ZONE",

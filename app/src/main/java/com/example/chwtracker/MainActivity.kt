@@ -103,7 +103,7 @@ private fun ChwTrackerApp() {
                     destinations.forEachIndexed { index, destination ->
                         NavigationBarItem(
                             selected = selectedTab == index,
-                            onClick = { selectedTab = index },
+                            onClick = { if (index == 1 && selectedTab == 1) workArea = "overview"; selectedTab = index },
                             icon = { Icon(destination.icon, contentDescription = destination.title) },
                             label = { Text(destination.title) }
                         )
@@ -140,8 +140,22 @@ private fun ChwTrackerApp() {
                             }
                         }
                         1 -> when (workArea) {
-                            "residential" -> UnitsScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
-                            "service" -> ServiceAreaScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
+                            "residential" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { workArea = "overview"; pendingLocationId = null }) {
+                                    Icon(Icons.Default.ArrowBack, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Back to Work")
+                                }
+                                UnitsScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
+                            }
+                            "service" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { workArea = "overview"; pendingLocationId = null }) {
+                                    Icon(Icons.Default.ArrowBack, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Back to Work")
+                                }
+                                ServiceAreaScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
+                            }
                             else -> WorkHubScreen(
                                 dao = dao,
                                 projectId = selectedProjectId,
@@ -324,6 +338,23 @@ private fun DashboardContent(dao: ChwDao, projectId: Long?, onProjectSelected: (
         }
 
         counts?.let { data ->
+            val progress = if (data.totalStages > 0) {
+                (data.completedStages.toFloat() / data.totalStages.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+            Card(shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Overall Project Progress", modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(if (data.totalStages > 0) "${(progress * 100).toInt()}%" else "—",
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    Text("${data.completedStages} of ${data.totalStages} work stages completed",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             Text("Work Progress", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DashboardMetric("Completed", data.completedStages.toString(), Modifier.weight(1f))

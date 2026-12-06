@@ -1,6 +1,7 @@
 package com.example.chwtracker
 
 import android.os.Bundle
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -9,11 +10,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.chwtracker.data.ActionAlertEntity
@@ -21,6 +27,7 @@ import com.example.chwtracker.data.ActivityEventEntity
 import com.example.chwtracker.data.ChwDao
 import com.example.chwtracker.data.ChwDatabaseProvider
 import com.example.chwtracker.data.DashboardCounts
+import com.example.chwtracker.data.CarryForwardStageRow
 import com.example.chwtracker.ui.WorkforceScreen
 import com.example.chwtracker.ui.ReportsScreen
 import kotlinx.coroutines.launch
@@ -39,11 +46,10 @@ private data class AppDestination(val title: String, val icon: ImageVector, val 
 
 private val destinations = listOf(
     AppDestination("Dashboard", Icons.Default.Dashboard, "Project overview and progress"),
-    AppDestination("Units", Icons.Default.Domain, "Residential apartments and townhouses"),
-    AppDestination("Service", Icons.Default.Build, "Service equipment and Part/Zone tracking"),
-    AppDestination("Workforce", Icons.Default.Groups, "Workers, teams and daily attendance"),
-    AppDestination("Floors", Icons.Default.Assignment, "Floor and apartment matrix"),
-    AppDestination("PDF", Icons.Default.PictureAsPdf, "Project import and export")
+    AppDestination("Work", Icons.Default.Assignment, "Daily work tracking and follow-up"),
+    AppDestination("People", Icons.Default.Groups, "Workers, teams and assignments"),
+    AppDestination("Units", Icons.Default.Domain, "Project structure, units and equipment"),
+    AppDestination("PDF", Icons.Default.PictureAsPdf, "Project import, export and reports")
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,6 +57,7 @@ private val destinations = listOf(
 private fun ChwTrackerApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var pendingLocationId by remember { mutableStateOf<Long?>(null) }
+    var workArea by remember { mutableStateOf("overview") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val projectPrefs = remember(context) {
@@ -76,7 +83,11 @@ private fun ChwTrackerApp() {
             projectPrefs.edit().putString("selected_project_name", project.name).apply()
         }
     }
-    MaterialTheme {
+    val darkTheme = isSystemInDarkTheme()
+    val colorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else if (darkTheme) darkColorScheme() else lightColorScheme()
+    MaterialTheme(colorScheme = colorScheme) {
         Scaffold(
             topBar = {
                 TopAppBar(title = {
@@ -115,25 +126,145 @@ private fun ChwTrackerApp() {
                                 .putString("selected_project_name", project.name)
                                 .apply()
                             pendingLocationId = null
-                            selectedTab = 1
+                            workArea = "overview"
+                            selectedTab = 0
                         }) { alert ->
                             scope.launch {
                                 val locationId = dao.getActionAlertLocationId(alert.relatedType, alert.relatedId)
                                 val location = locationId?.let { dao.getLocation(it) }
                                 if (location != null) {
                                     pendingLocationId = location.id
-                                    selectedTab = if (location.type == com.example.chwtracker.data.LocationType.ZONE) 2 else 1
+                                    workArea = if (location.type == com.example.chwtracker.data.LocationType.ZONE) "service" else "residential"
+                                    selectedTab = 1
                                 }
                             }
                         }
-                        1 -> UnitsScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
-                        2 -> ServiceAreaScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
-                        3 -> WorkforceScreen(selectedProjectId)
-                        5 -> ReportsScreen(dao, selectedProjectId)
+                        1 -> when (workArea) {
+                            "residential" -> UnitsScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
+                            "service" -> ServiceAreaScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
+                            else -> WorkHubScreen(
+                                dao = dao,
+                                projectId = selectedProjectId,
+                                onOpenLocation = { locationId ->
+                                    scope.launch {
+                                        val location = dao.getLocation(locationId)
+                                        if (location != null) {
+                                            pendingLocationId = location.id
+                                            workArea = if (location.type == com.example.chwtracker.data.LocationType.ZONE) "service" else "residential"
+                                        }
+                                    }
+                                },
+                                onOpenArea = { workArea = it }
+                            )
+                        }
+                        2 -> WorkforceScreen(selectedProjectId)
+                        3 -> UnitsScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
+                        4 -> ReportsScreen(dao, selectedProjectId)
                         else -> ModulePlaceholder(destinations[selectedTab])
                     }
                 }
                 item { Spacer(Modifier.height(8.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkHubScreen(
+    dao: ChwDao,
+    projectId: Long?,
+    onOpenLocation: (Long) -> Unit,
+    onOpenArea: (String) -> Unit
+) {
+    var openStages by remember { mutableStateOf<List<CarryForwardStageRow>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(dao, projectId) {
+        if (projectId == null) {
+            openStages = emptyList()
+            return@LaunchedEffect
+        }
+        loading = true
+        error = null
+        try {
+            openStages = dao.getCarryForwardStagesForProject(projectId)
+        } catch (failure: Exception) {
+            error = failure.message ?: "Work list could not be loaded"
+        } finally {
+            loading = false
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Work", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Open work stages and direct access to each work area.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Card(onClick = { onOpenArea("service") }, modifier = Modifier.weight(1f)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Build, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Service Work", fontWeight = FontWeight.SemiBold)
+                    Text("Levels · Zones · Equipment", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Card(onClick = { onOpenArea("residential") }, modifier = Modifier.weight(1f)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Domain, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Residential Work", fontWeight = FontWeight.SemiBold)
+                    Text("Towers · Floors · Units · FCUs", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Open Work", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold)
+            Text("${openStages.size}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Search location, scope or stage") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
+        )
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        val filtered = openStages.filter {
+            search.isBlank() || it.locationName.contains(search, true) ||
+                it.scopeName.contains(search, true) || it.stageKey.contains(search, true) ||
+                it.statusSummary.contains(search, true)
+        }
+        if (projectId == null) {
+            Text("Select a project from Dashboard to view its work.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (!loading && filtered.isEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Text(if (openStages.isEmpty()) "No open work stages found for this project." else "No work matches this search.",
+                    Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            filtered.forEach { stage ->
+                Card(onClick = { onOpenLocation(stage.locationId) }, shape = RoundedCornerShape(14.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Default.Assignment, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(stage.locationName, fontWeight = FontWeight.SemiBold)
+                            Text("${stage.scopeName} · ${stage.workType} · ${stage.stageKey}",
+                                style = MaterialTheme.typography.bodySmall)
+                            Text(stage.statusSummary, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary)
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = "Open work location")
+                    }
+                }
             }
         }
     }
@@ -193,30 +324,16 @@ private fun DashboardContent(dao: ChwDao, projectId: Long?, onProjectSelected: (
         }
 
         counts?.let { data ->
-            Text("Workforce", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text("Work Progress", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DashboardMetric("Total workers", data.totalWorkers.toString(), Modifier.weight(1f))
-                DashboardMetric("Assigned now", data.assignedWorkers.toString(), Modifier.weight(1f))
+                DashboardMetric("Completed", data.completedStages.toString(), Modifier.weight(1f))
+                DashboardMetric("In progress", data.inProgressStages.toString(), Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DashboardMetric("Active teams", data.activeTeams.toString(), Modifier.weight(1f))
-                DashboardMetric("Temporary groups", data.activeWorkGroups.toString(), Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DashboardMetric("Present today", data.presentToday.toString(), Modifier.weight(1f))
-                DashboardMetric("Absent today", data.absentToday.toString(), Modifier.weight(1f))
-            }
-
-            Text("Work progress", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DashboardMetric("Residential units", data.totalUnits.toString(), Modifier.weight(1f))
+                DashboardMetric("On hold", data.onHoldStages.toString(), Modifier.weight(1f))
                 DashboardMetric("Ready locations", data.readyLocations.toString(), Modifier.weight(1f))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DashboardMetric("In progress", data.inProgressStages.toString(), Modifier.weight(1f))
-                DashboardMetric("On hold", data.onHoldStages.toString(), Modifier.weight(1f))
-            }
-            DashboardMetric("Completed work stages", data.completedStages.toString(), Modifier.fillMaxWidth())
+            DashboardMetric("Residential units", data.totalUnits.toString(), Modifier.fillMaxWidth())
             Text("Action required · ${data.openAlerts}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         } ?: if (!loading && error == null) {
             Text("No dashboard summary is available yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -162,6 +162,57 @@ class StructureRepositoryLifecycleTest {
     }
 
     @Test
+    fun deleteRejectsForeignProjectRowsForAllEightStructureTypes() = runBlocking {
+        val level = repository.addServiceLevel(projectB,
+            ServiceLevelEntity(projectId = projectB, levelCode = "GF", levelName = "Ground"))
+        val zone = repository.addServiceZone(projectB,
+            ServiceZoneEntity(projectId = projectB, serviceLevelId = level, zoneCode = "ZONE"))
+        val tower = repository.addTower(projectB,
+            TowerEntity(projectId = projectB, towerCode = "T1", towerName = "Tower"))
+        val floor = repository.addFloor(projectB,
+            FloorEntity(projectId = projectB, towerId = tower, floorCode = "01"))
+        val unit = repository.addUnit(projectB,
+            UnitEntity(projectId = projectB, floorId = floor, unitCode = "U-01", unitType = "OPEN"))
+        val room = repository.addRoom(projectB,
+            RoomEntity(projectId = projectB, unitId = unit, roomCode = "R1", roomName = "Room"))
+        val fcu = repository.addUnitFcu(projectB,
+            UnitFcuEntity(projectId = projectB, unitId = unit, fcuCode = "FCU-01"))
+        val equipment = repository.addServiceEquipment(projectB,
+            ServiceEquipmentEntity(projectId = projectB, serviceZoneId = zone,
+                equipmentCode = "P-01", equipmentType = "PUMP"))
+
+        val rejected = listOf<suspend () -> Unit>(
+            { repository.deleteServiceLevel(projectA, level) },
+            { repository.deleteServiceZone(projectA, zone) },
+            { repository.deleteTower(projectA, tower) },
+            { repository.deleteFloor(projectA, floor) },
+            { repository.deleteUnit(projectA, unit) },
+            { repository.deleteRoom(projectA, room) },
+            { repository.deleteUnitFcu(projectA, fcu) },
+            { repository.deleteServiceEquipment(projectA, equipment) }
+        )
+        rejected.forEachIndexed { index, operation ->
+            var didReject = false
+            try {
+                operation()
+            } catch (_: IllegalArgumentException) {
+                didReject = true
+            }
+            assertTrue("Foreign delete must be rejected for structure type index $index", didReject)
+        }
+        assertTrue(repository.observeServiceLevels(projectB).first().any { it.id == level })
+        assertTrue(repository.observeServiceZones(projectB).first().any { it.id == zone })
+        assertTrue(repository.observeTowers(projectB).first().any { it.id == tower })
+        assertTrue(repository.observeFloors(projectB).first().any { it.id == floor })
+        assertTrue(repository.observeUnits(projectB).first().any { it.id == unit })
+        assertTrue(repository.observeRooms(projectB).first().any { it.id == room })
+        assertTrue(repository.observeUnitFcus(projectB).first().any { it.id == fcu })
+        assertTrue(repository.observeServiceEquipment(projectB).first().any { it.id == equipment })
+        assertFalse(db.activityLogDao().observeAllLogs(projectA).first()
+            .any { it.actionType == "STRUCTURE_DELETE" })
+    }
+
+    @Test
     fun auditFailureRollsBackStructureMutation() = runBlocking {
         val level = repository.addServiceLevel(projectA,
             ServiceLevelEntity(projectId = projectA, levelCode = "GF", levelName = "Ground"), 40L)

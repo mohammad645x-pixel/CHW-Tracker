@@ -769,7 +769,7 @@ abstract class ChwDao {
         )
     }
 
-    /** Creates the confirmed site hierarchy in one transaction; unit numbers remain operator-entered. */
+    /** Creates an empty project shell in one transaction; the validated workbook supplies its actual hierarchy. */
     @Transaction
     open suspend fun createProjectStructure(projectName: String, createdAt: Long): Long {
         val normalizedName = projectName.trim()
@@ -785,56 +785,8 @@ abstract class ChwDao {
             SiteAreaEntity(projectId = projectId, name = "Residential Area", type = AreaType.RESIDENTIAL)
         )
 
-        listOf("Ground Floor", "Podium 01", "Podium 02").forEachIndexed { index, levelName ->
-            val levelId = insertLocationInternal(
-                LocationEntity(
-                    siteAreaId = serviceAreaId,
-                    type = LocationType.SERVICE_LEVEL,
-                    code = listOf("GF", "P01", "P02")[index],
-                    displayName = levelName,
-                    createdAt = createdAt
-                )
-            )
-            (1..15).forEach { part ->
-                val code = "Part %02d".format(part)
-                insertLocationInternal(
-                    LocationEntity(
-                        siteAreaId = serviceAreaId,
-                        parentLocationId = levelId,
-                        type = LocationType.ZONE,
-                        code = code,
-                        displayName = code,
-                        createdAt = createdAt
-                    )
-                )
-            }
-        }
-
-        (1..6).forEach { towerNumber ->
-            val towerCode = "T%02d".format(towerNumber)
-            val towerId = insertLocationInternal(
-                LocationEntity(
-                    siteAreaId = residentialAreaId,
-                    type = LocationType.TOWER,
-                    code = towerCode,
-                    displayName = "Tower $towerNumber",
-                    createdAt = createdAt
-                )
-            )
-            (1..13).forEach { floorNumber ->
-                val floorCode = "F%02d".format(floorNumber)
-                insertLocationInternal(
-                    LocationEntity(
-                        siteAreaId = residentialAreaId,
-                        parentLocationId = towerId,
-                        type = LocationType.FLOOR,
-                        code = floorCode,
-                        displayName = "Floor $floorNumber",
-                        createdAt = createdAt
-                    )
-                )
-            }
-        }
+        // Do not fabricate a fixed site layout here. Each project has its own
+        // service levels, zones, towers, floors and units, supplied by its workbook.
         return projectId
     }
 

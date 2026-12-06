@@ -6,23 +6,202 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
-import com.example.chwtracker.data.local.entity.ChwUnitEntity
+import com.example.chwtracker.data.local.entity.ActivityLogEntity
+import com.example.chwtracker.data.local.entity.FloorEntity
+import com.example.chwtracker.data.local.entity.ProjectEntity
+import com.example.chwtracker.data.local.entity.RoomEntity
+import com.example.chwtracker.data.local.entity.ServiceEquipmentEntity
+import com.example.chwtracker.data.local.entity.ServiceLevelEntity
+import com.example.chwtracker.data.local.entity.ServiceZoneEntity
+import com.example.chwtracker.data.local.entity.TeamEntity
+import com.example.chwtracker.data.local.entity.TowerEntity
+import com.example.chwtracker.data.local.entity.UnitEntity
+import com.example.chwtracker.data.local.entity.UnitFcuEntity
+import com.example.chwtracker.data.local.entity.WorkStageEntity
+import com.example.chwtracker.data.local.entity.WorkerAssignmentEntity
+import com.example.chwtracker.data.local.entity.WorkerEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-interface ChwUnitDao {
-    @Query("SELECT * FROM chw_units ORDER BY createdAtMillis DESC, id DESC")
-    fun observeAll(): Flow<List<ChwUnitEntity>>
+interface ProjectDao {
+    @Query("SELECT * FROM projects ORDER BY updatedAtMillis DESC, id DESC")
+    fun observeAllProjects(): Flow<List<ProjectEntity>>
 
-    @Query("SELECT COUNT(*) FROM chw_units")
-    fun observeCount(): Flow<Int>
+    @Query("SELECT * FROM projects WHERE id = :projectId LIMIT 1")
+    fun observeProjectById(projectId: Long): Flow<ProjectEntity?>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insert(unit: ChwUnitEntity): Long
+    suspend fun insertProject(project: ProjectEntity): Long
 
     @Update
-    suspend fun update(unit: ChwUnitEntity)
+    suspend fun updateProject(project: ProjectEntity)
 
     @Delete
-    suspend fun delete(unit: ChwUnitEntity)
+    suspend fun deleteProject(project: ProjectEntity)
+}
+
+@Dao
+interface StructureDao {
+    // Service Levels & Zones
+    @Query("SELECT * FROM service_levels WHERE projectId = :projectId ORDER BY sortOrder ASC, id ASC")
+    fun observeServiceLevels(projectId: Long): Flow<List<ServiceLevelEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertServiceLevels(items: List<ServiceLevelEntity>)
+
+    @Query("SELECT * FROM service_zones WHERE projectId = :projectId ORDER BY zoneCode ASC")
+    fun observeServiceZones(projectId: Long): Flow<List<ServiceZoneEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertServiceZones(items: List<ServiceZoneEntity>)
+
+    // Towers & Floors
+    @Query("SELECT * FROM towers WHERE projectId = :projectId ORDER BY sortOrder ASC, towerCode ASC")
+    fun observeTowers(projectId: Long): Flow<List<TowerEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTowers(items: List<TowerEntity>)
+
+    @Query("SELECT * FROM floors WHERE projectId = :projectId ORDER BY sortOrder ASC, floorCode ASC")
+    fun observeFloors(projectId: Long): Flow<List<FloorEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFloors(items: List<FloorEntity>)
+
+    // Units & Rooms
+    @Query("SELECT * FROM units WHERE projectId = :projectId ORDER BY unitCode ASC")
+    fun observeUnits(projectId: Long): Flow<List<UnitEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertUnits(items: List<UnitEntity>)
+
+    @Query("SELECT * FROM rooms WHERE projectId = :projectId ORDER BY id ASC")
+    fun observeRooms(projectId: Long): Flow<List<RoomEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRooms(items: List<RoomEntity>)
+
+    // Equipment
+    @Query("SELECT * FROM unit_fcus WHERE projectId = :projectId ORDER BY fcuCode ASC")
+    fun observeUnitFcus(projectId: Long): Flow<List<UnitFcuEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertUnitFcus(items: List<UnitFcuEntity>)
+
+    @Query("UPDATE unit_fcus SET pipeScopeApproved = :approved WHERE id = :fcuId AND projectId = :projectId")
+    suspend fun setFcuPipeScopeApproved(projectId: Long, fcuId: Long, approved: Boolean)
+
+    @Query("SELECT * FROM service_equipment WHERE projectId = :projectId ORDER BY equipmentCode ASC")
+    fun observeServiceEquipment(projectId: Long): Flow<List<ServiceEquipmentEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertServiceEquipment(items: List<ServiceEquipmentEntity>)
+
+    @Query("UPDATE service_equipment SET pipeScopeApproved = :approved WHERE id = :equipmentId AND projectId = :projectId")
+    suspend fun setEquipmentPipeScopeApproved(projectId: Long, equipmentId: Long, approved: Boolean)
+}
+
+@Dao
+interface WorkStageDao {
+    @Query("SELECT * FROM work_stages WHERE projectId = :projectId ORDER BY targetCode ASC, stageOrder ASC")
+    fun observeStagesByProject(projectId: Long): Flow<List<WorkStageEntity>>
+
+    @Query("SELECT * FROM work_stages WHERE projectId = :projectId AND workCategory = :category ORDER BY targetCode ASC, stageOrder ASC")
+    fun observeStagesByCategory(projectId: Long, category: String): Flow<List<WorkStageEntity>>
+
+    @Query("SELECT * FROM work_stages WHERE projectId = :projectId AND targetType = :targetType AND targetId = :targetId ORDER BY stageOrder ASC")
+    fun observeStagesForTarget(projectId: Long, targetType: String, targetId: Long): Flow<List<WorkStageEntity>>
+
+    @Query("SELECT COUNT(*) FROM work_stages WHERE projectId = :projectId")
+    fun observeTotalStagesCount(projectId: Long): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM work_stages WHERE projectId = :projectId AND workStatus = 'COMPLETED'")
+    fun observeCompletedStagesCount(projectId: Long): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM work_stages WHERE projectId = :projectId AND workStatus = :status")
+    fun observeStageCountByStatus(projectId: Long, status: String): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM work_stages WHERE projectId = :projectId AND workCategory = :category")
+    fun observeStageCountByCategory(projectId: Long, category: String): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM work_stages WHERE projectId = :projectId AND (workStatus = 'ON_HOLD' OR consultantStatus = 'REJECTED')")
+    fun observeAttentionCount(projectId: Long): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertStages(stages: List<WorkStageEntity>)
+
+    @Update
+    suspend fun updateStage(stage: WorkStageEntity)
+
+    @Query("""
+        UPDATE work_stages
+        SET workStatus = :newStatus,
+            startedAtMillis = COALESCE(startedAtMillis, :nowMillis),
+            completedAtMillis = CASE WHEN :newStatus = 'COMPLETED' THEN :nowMillis ELSE completedAtMillis END,
+            updatedAtMillis = :nowMillis
+        WHERE id = :stageId AND projectId = :projectId
+    """)
+    suspend fun updateStageStatus(projectId: Long, stageId: Long, newStatus: String, nowMillis: Long)
+
+    @Query("""
+        UPDATE work_stages
+        SET workStatus = 'IN_PROGRESS',
+            completedAtMillis = NULL,
+            updatedAtMillis = :nowMillis
+        WHERE id = :stageId AND projectId = :projectId
+    """)
+    suspend fun reopenStage(projectId: Long, stageId: Long, nowMillis: Long)
+
+    @Query("""
+        UPDATE work_stages
+        SET consultantStatus = :newConsultantStatus,
+            consultantUpdatedAtMillis = :nowMillis,
+            updatedAtMillis = :nowMillis
+        WHERE id = :stageId AND projectId = :projectId
+    """)
+    suspend fun updateConsultantStatus(
+        projectId: Long,
+        stageId: Long,
+        newConsultantStatus: String,
+        nowMillis: Long
+    )
+}
+
+@Dao
+interface PeopleDao {
+    @Query("SELECT * FROM teams WHERE projectId = :projectId ORDER BY teamName ASC")
+    fun observeTeams(projectId: Long): Flow<List<TeamEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTeam(team: TeamEntity): Long
+
+    @Query("SELECT * FROM workers WHERE projectId = :projectId ORDER BY fullName ASC")
+    fun observeWorkers(projectId: Long): Flow<List<WorkerEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertWorker(worker: WorkerEntity): Long
+
+    @Update
+    suspend fun updateWorker(worker: WorkerEntity)
+
+    @Query("SELECT * FROM worker_assignments WHERE projectId = :projectId ORDER BY createdAtMillis DESC")
+    fun observeAssignments(projectId: Long): Flow<List<WorkerAssignmentEntity>>
+
+    @Query("SELECT * FROM worker_assignments WHERE projectId = :projectId AND workerId = :workerId ORDER BY createdAtMillis DESC")
+    fun observeAssignmentsForWorker(projectId: Long, workerId: Long): Flow<List<WorkerAssignmentEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAssignment(assignment: WorkerAssignmentEntity): Long
+}
+
+@Dao
+interface ActivityLogDao {
+    @Query("SELECT * FROM activity_logs WHERE projectId = :projectId ORDER BY timestampMillis DESC, id DESC LIMIT :limit")
+    fun observeRecentLogs(projectId: Long, limit: Int = 50): Flow<List<ActivityLogEntity>>
+
+    @Query("SELECT * FROM activity_logs WHERE projectId = :projectId ORDER BY timestampMillis DESC, id DESC")
+    fun observeAllLogs(projectId: Long): Flow<List<ActivityLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertLog(log: ActivityLogEntity): Long
 }

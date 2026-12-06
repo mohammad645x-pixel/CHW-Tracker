@@ -60,18 +60,17 @@ class ProjectImportValidator {
 
         duplicateRows(draft.floors.map { "${it.towerCode}|${it.floorNumber}" to it.excelRow }, "Floors", "TowerCode/FloorNumber")
         duplicateRows(draft.units.map { "${it.towerCode}|${it.floorNumber}|${it.unitCode}" to it.excelRow }, "Units", "TowerCode/FloorNumber/UnitCode")
-        if (draft.towers.size != 6) issue("Towers", null, "TowerCode", null, "The agreed residential structure contains six towers")
         val towerCodes = draft.towers.map { key(it.code) }.toSet()
         draft.towers.forEach { if (it.code.isBlank() || it.name.isBlank()) issue("Towers", it.excelRow, "TowerCode/TowerName", null, "TowerCode and TowerName are required") }
         draft.towers.forEach { tower ->
             val towerFloors = draft.floors.filter { key(it.towerCode) == key(tower.code) }
-            if (towerFloors.map { it.floorNumber }.toSet() != (1..13).toSet()) {
-                issue("Floors", null, null, tower.code, "Each tower must contain floors 1 through 13 exactly once")
+            if (towerFloors.isEmpty()) {
+                issue("Floors", null, null, tower.code, "Each tower must contain at least one floor")
             }
         }
         draft.floors.forEach {
             if (key(it.towerCode) !in towerCodes) issue("Floors", it.excelRow, "TowerCode", null, "Unknown TowerCode")
-            if (it.floorNumber !in 1..13) issue("Floors", it.excelRow, "FloorNumber", it.towerCode, "FloorNumber must be between 1 and 13")
+            if (it.floorNumber == 0) issue("Floors", it.excelRow, "FloorNumber", it.towerCode, "FloorNumber cannot be zero; use negative numbers for basement levels")
         }
         val floorKeys = draft.floors.map { key(it.towerCode) to it.floorNumber }.toSet()
         draft.units.forEach {

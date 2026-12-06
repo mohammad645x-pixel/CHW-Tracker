@@ -22,7 +22,20 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Configure stable APK signing
+        if: ${{ secrets.CHW_TRACKER_KEYSTORE_BASE64 != '' }}
+        env:
+          CHW_TRACKER_KEYSTORE_BASE64: ${{ secrets.CHW_TRACKER_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/chw-signing"
+          echo "$CHW_TRACKER_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/chw-signing/upload.jks"
+          chmod 600 "$RUNNER_TEMP/chw-signing/upload.jks"
       - name: Assemble debug APK
+        env:
+          CHW_KEYSTORE_PATH: ${{ runner.temp }}/chw-signing/upload.jks
+          CHW_KEYSTORE_PASSWORD: ${{ secrets.CHW_TRACKER_KEYSTORE_PASSWORD }}
+          CHW_KEY_ALIAS: ${{ secrets.CHW_TRACKER_KEY_ALIAS }}
+          CHW_KEY_PASSWORD: ${{ secrets.CHW_TRACKER_KEY_PASSWORD }}
         run: gradle --no-daemon assembleDebug
       - name: Run unit tests
         run: gradle --no-daemon testDebugUnitTest
@@ -33,7 +46,6 @@ jobs:
           name: chw-tracker-test-reports
           path: app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: warn
-      # Migration regression coverage runs under Robolectric in testDebugUnitTest.
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4
@@ -41,7 +53,6 @@ jobs:
           name: chw-tracker-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
       - name: Upload Room schema snapshots
         if: success()
         uses: actions/upload-artifact@v4

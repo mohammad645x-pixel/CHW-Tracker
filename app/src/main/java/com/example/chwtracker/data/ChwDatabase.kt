@@ -650,7 +650,7 @@ abstract class ChwDao {
                 rows.forEach { f ->
                     val oldRoom = rooms[norm(f.roomKey)]
                     if (oldRoom == null) {
-                        val roomId = insertUnitRoom(UnitRoomEntity(unitId = config.id, roomKey = f.roomKey.trim(), displayName = f.roomName.trim(), isCustomName = unitType == UnitType.TOWNHOUSE))
+                        val roomId = insertUnitRoom(UnitRoomEntity(unitId = config.id, roomKey = f.roomKey.trim(), displayName = f.roomName.trim(), isCustomName = true))
                         insertUnitFcu(UnitFcuEntity(unitId = config.id, roomId = roomId, label = f.fcuLabel?.takeIf { it.isNotBlank() }?.trim() ?: f.roomName.trim() + " FCU"))
                     } else {
                         if (oldRoom.displayName != f.roomName.trim()) updateUnitRoomInternal(oldRoom.copy(displayName = f.roomName.trim()))

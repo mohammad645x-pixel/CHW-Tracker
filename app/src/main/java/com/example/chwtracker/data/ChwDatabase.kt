@@ -1513,6 +1513,15 @@ abstract class ChwDao {
 
     @Query("SELECT * FROM worker_assignments WHERE workerId = :workerId AND endedAt IS NULL LIMIT 1") abstract suspend fun getActiveAssignment(workerId: Long): WorkerAssignmentEntity?
     @Query("SELECT * FROM worker_assignments WHERE workerId = :workerId ORDER BY startedAt DESC, id DESC LIMIT 1") abstract suspend fun getLatestAssignment(workerId: Long): WorkerAssignmentEntity?
+
+    @Query("""
+        SELECT wa.* FROM worker_assignments wa
+        INNER JOIN locations l ON l.id = wa.locationId
+        INNER JOIN site_areas sa ON sa.id = l.siteAreaId
+        WHERE wa.workerId = :workerId AND sa.projectId = :projectId
+        ORDER BY wa.startedAt DESC, wa.id DESC LIMIT 1
+    """)
+    abstract suspend fun getLatestAssignmentForProject(workerId: Long, projectId: Long): WorkerAssignmentEntity?
     @Query("SELECT * FROM team_memberships WHERE workerId = :workerId AND endedAt IS NULL LIMIT 1") abstract suspend fun getPrimaryMembership(workerId: Long): TeamMembershipEntity?
     @Query("SELECT * FROM team_memberships WHERE workerId = :workerId ORDER BY startedAt DESC, id DESC LIMIT 1") abstract suspend fun getLatestMembership(workerId: Long): TeamMembershipEntity?
     @Query("UPDATE worker_assignments SET endedAt = :endedAt WHERE id = :assignmentId AND endedAt IS NULL") abstract suspend fun closeAssignment(assignmentId: Long, endedAt: Long): Int
@@ -1522,13 +1531,14 @@ abstract class ChwDao {
         require(newAssignment.workerId == workerId) { "Assignment worker does not match transfer worker" }
         require(newAssignment.startedAt == transferredAt) { "Transfer timestamp must match new assignment start" }
         require(transferredAt >= 0) { "Transfer time cannot be negative" }
-        val previous = getActiveAssignment(workerId)
+        val projectId = checkNotNull(getProjectIdForLocation(newAssignment.locationId)) { "Target assignment location is not linked to a project" }
+        val previous = getActiveAssignmentForProject(workerId, projectId)
         if (previous != null) {
             AssignmentTimelineRules.requireValidTransfer(previous.startedAt, transferredAt)
             check(closeAssignment(previous.id, transferredAt) == 1) { "Previous assignment changed during transfer" }
         } else {
-            val latest = getLatestAssignment(workerId)
-            check(latest == null || latest.endedAt != null) { "Worker has an open assignment that cannot be transferred safely" }
+            val latest = getLatestAssignmentForProject(workerId, projectId)
+            check(latest == null || latest.endedAt != null) { "Worker has an open assignment that cannot be transferred safely in this project" }
             AssignmentTimelineRules.requireValidNewStart(transferredAt, latest?.endedAt)
         }
         return insertAssignmentInternal(newAssignment)
@@ -1536,8 +1546,9 @@ abstract class ChwDao {
     @Transaction
     open suspend fun startAssignment(assignment: WorkerAssignmentEntity): Long {
         require(assignment.endedAt == null) { "A new assignment must be active" }
-        check(getActiveAssignment(assignment.workerId) == null) { "Worker already has an active assignment; use transferWorker" }
-        val latest = getLatestAssignment(assignment.workerId)
+        val projectId = checkNotNull(getProjectIdForLocation(assignment.locationId)) { "Assignment location is not linked to a project" }
+        check(getActiveAssignmentForProject(assignment.workerId, projectId) == null) { "Worker already has an active assignment in this project; use transferWorker" }
+        val latest = getLatestAssignmentForProject(assignment.workerId, projectId)
         check(latest == null || latest.endedAt != null) { "Worker has an open assignment that cannot be started over" }
         AssignmentTimelineRules.requireValidNewStart(assignment.startedAt, latest?.endedAt)
         return insertAssignmentInternal(assignment)
@@ -1855,7 +1866,7 @@ abstract class ChwDao {
                 "Only workers marked Present in this project can receive an active assignment"
             }
             check(getActiveAssignmentForProject(id, projectId) == null) { "Worker ${worker.fullName} already has an active assignment in this project" }
-            val latest = getLatestAssignment(id)
+            val latest = getLatestAssignmentForProject(id, projectId)
             com.example.chwtracker.domain.AssignmentTimelineRules.requireValidNewStart(startedAt, latest?.endedAt)
         }
         val groupId = insertWorkGroupInternal(WorkGroupEntity(name = cleanName, createdAt = startedAt, projectId = projectId))

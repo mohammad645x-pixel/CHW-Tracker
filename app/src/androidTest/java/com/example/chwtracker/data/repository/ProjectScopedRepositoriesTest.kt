@@ -74,4 +74,73 @@ class ProjectScopedRepositoriesTest {
             ))
         }
     }
+
+
+    @Test fun roomsFcusAndServiceEquipmentCannotCrossProjects() = runBlocking {
+        val levelA = structure.addServiceLevel(a, ServiceLevelEntity(projectId = a, levelCode = "GF", levelName = "Ground"))
+        val levelB = structure.addServiceLevel(b, ServiceLevelEntity(projectId = b, levelCode = "GF", levelName = "Ground"))
+        val zoneB = structure.addServiceZone(b, ServiceZoneEntity(projectId = b, serviceLevelId = levelB, zoneCode = "B-ZONE"))
+        mustReject {
+            structure.addServiceEquipment(a, ServiceEquipmentEntity(
+                projectId = a, serviceZoneId = zoneB, equipmentCode = "P-01", equipmentType = "PUMP"
+            ))
+        }
+
+        val towerA = structure.addTower(a, TowerEntity(projectId = a, towerCode = "A-T"))
+        val towerB = structure.addTower(b, TowerEntity(projectId = b, towerCode = "B-T"))
+        val floorA = structure.addFloor(a, FloorEntity(projectId = a, towerId = towerA, floorCode = "01"))
+        val floorB = structure.addFloor(b, FloorEntity(projectId = b, towerId = towerB, floorCode = "01"))
+        val unitA = structure.addUnit(a, UnitEntity(projectId = a, floorId = floorA, unitCode = "A-101", unitType = "APARTMENT"))
+        val unitB = structure.addUnit(b, UnitEntity(projectId = b, floorId = floorB, unitCode = "B-101", unitType = "VILLA"))
+        val roomB = structure.addRoom(b, RoomEntity(projectId = b, unitId = unitB, roomName = "Living"))
+
+        mustReject {
+            structure.addRoom(a, RoomEntity(projectId = a, unitId = unitB, roomName = "Wrong parent"))
+        }
+        mustReject {
+            structure.addUnitFcu(a, UnitFcuEntity(projectId = a, unitId = unitB, fcuCode = "FCU-B"))
+        }
+        mustReject {
+            structure.addUnitFcu(a, UnitFcuEntity(projectId = a, unitId = unitA, roomId = roomB, fcuCode = "FCU-X"))
+        }
+        mustReject {
+            structure.updateUnit(a, UnitEntity(
+                id = unitB, projectId = a, floorId = floorA, unitCode = "B-101", unitType = "VILLA"
+            ))
+        }
+    }
+
+    @Test fun peopleUpdatesAndAssignmentsValidateEveryReferencedProject() = runBlocking {
+        val teamA = people.addTeam(a, TeamEntity(projectId = a, teamName = "Team A"))
+        val teamB = people.addTeam(b, TeamEntity(projectId = b, teamName = "Team B"))
+        val workerA = people.addWorker(a, WorkerEntity(
+            projectId = a, teamId = teamA, fullName = "Worker A", tradeRole = "Fitter", createdAtMillis = 1
+        ))
+        val workerB = people.addWorker(b, WorkerEntity(
+            projectId = b, teamId = teamB, fullName = "Worker B", tradeRole = "Fitter", createdAtMillis = 1
+        ))
+
+        mustReject { people.updateTeam(a, teamB.copy(projectId = a)) }
+        mustReject { people.updateWorker(a, workerB.copy(projectId = a)) }
+
+        val stageB = WorkStageEntity(
+            projectId = b, workCategory = "SERVICE", targetType = "SERVICE_ZONE",
+            targetId = 1, targetCode = "B-ZONE", stageOrder = 1,
+            stageCode = "PIPE_SCOPE", stageTitle = "Pipe Scope", updatedAtMillis = 1
+        )
+        db.workStageDao().insertStages(listOf(stageB))
+        val storedStage = db.workStageDao().observeStagesByProject(b)
+        // Resolve the generated stage ID through the DAO's scoped read query.
+        val stageId = db.query("SELECT id FROM work_stages WHERE projectId = $b LIMIT 1", null)
+            .use { cursor -> cursor.moveToFirst(); cursor.getLong(0) }
+
+        mustReject {
+            people.assignWorker(a, WorkerAssignmentEntity(
+                projectId = a, workerId = workerA, workCategory = "SERVICE",
+                locationCode = "A-ZONE", workStageId = stageId,
+                assignedDateCode = "2026-12-06", createdAtMillis = 2
+            ))
+        }
+    }
+
 }

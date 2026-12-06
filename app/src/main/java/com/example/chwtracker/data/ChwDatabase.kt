@@ -19,14 +19,13 @@ import org.json.JSONObject
 import com.example.chwtracker.domain.AssignmentTimelineRules
 import com.example.chwtracker.domain.ServiceEquipmentRules
 import com.example.chwtracker.data.importing.ImportedEquipmentType
-import com.example.chwtracker.data.importing.ImportedUnitType
 import com.example.chwtracker.data.importing.ProjectImportDraft
 import com.example.chwtracker.data.importing.ProjectImportValidator
 import com.example.chwtracker.data.importing.ProjectImportUpdatePreview
 
 /** Persisted domain values. Keep these stable; changing a stored name requires a migration. */
 enum class AreaType { SERVICE, RESIDENTIAL }
-enum class LocationType { SERVICE_LEVEL, ZONE, TOWER, FLOOR, APARTMENT, TOWNHOUSE }
+enum class LocationType { SERVICE_LEVEL, ZONE, TOWER, FLOOR, UNIT, APARTMENT, TOWNHOUSE }
 enum class UnitType { APARTMENT, TOWNHOUSE }
 enum class WorkerJobTitle { FOREMAN, CHARGE_HAND, PIPE_FITTER, HELPER }
 enum class AttendanceStatus { PRESENT, ABSENT }
@@ -43,8 +42,6 @@ class ChwConverters {
     @TypeConverter fun areaType(value: String?): AreaType? = value?.let(AreaType::valueOf)
     @TypeConverter fun locationType(value: LocationType?): String? = value?.name
     @TypeConverter fun locationType(value: String?): LocationType? = value?.let(LocationType::valueOf)
-    @TypeConverter fun unitType(value: UnitType?): String? = value?.name
-    @TypeConverter fun unitType(value: String?): UnitType? = value?.let(UnitType::valueOf)
     @TypeConverter fun workerJobTitle(value: WorkerJobTitle?): String? = value?.name
     @TypeConverter fun workerJobTitle(value: String?): WorkerJobTitle? = value?.let(WorkerJobTitle::valueOf)
     @TypeConverter fun attendanceStatus(value: AttendanceStatus?): String? = value?.name
@@ -110,7 +107,7 @@ data class LocationEntity(
 data class UnitConfigurationEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val locationId: Long,
-    val unitType: UnitType,
+    val unitType: String,
     val copiedFromUnitId: Long? = null,
     val createdAt: Long
 )
@@ -442,10 +439,9 @@ abstract class ChwDao {
         draft.units.forEach { unit ->
             val towerKey = unit.towerCode.trim().lowercase(java.util.Locale.ROOT)
             val floorId = checkNotNull(floorIds[towerKey to unit.floorNumber]) { "Unknown floor for unit ${unit.unitCode}" }
-            val importedType = unit.unitType
-            val unitType = if (importedType == ImportedUnitType.APARTMENT) UnitType.APARTMENT else UnitType.TOWNHOUSE
+            val unitType = unit.unitType.trim()
             val locationId = insertLocationInternal(
-                LocationEntity(siteAreaId = residentialAreaId, parentLocationId = floorId, type = if (unitType == UnitType.APARTMENT) LocationType.APARTMENT else LocationType.TOWNHOUSE, code = unit.unitCode.trim(), displayName = unit.unitCode.trim(), createdAt = importedAt)
+                LocationEntity(siteAreaId = residentialAreaId, parentLocationId = floorId, type = LocationType.UNIT, code = unit.unitCode.trim(), displayName = unit.unitCode.trim(), createdAt = importedAt)
             )
             val unitId = insertUnitConfiguration(
                 UnitConfigurationEntity(locationId = locationId, unitType = unitType, createdAt = importedAt)
@@ -453,7 +449,7 @@ abstract class ChwDao {
             val rows = fcuRowsByUnit[Triple(towerKey, unit.floorNumber, unit.unitCode.trim().lowercase(java.util.Locale.ROOT))].orEmpty()
             rows.forEach { row ->
                 val roomId = insertUnitRoom(
-                    UnitRoomEntity(unitId = unitId, roomKey = row.roomKey.trim(), displayName = row.roomName.trim(), isCustomName = unitType == UnitType.TOWNHOUSE)
+                    UnitRoomEntity(unitId = unitId, roomKey = row.roomKey.trim(), displayName = row.roomName.trim(), isCustomName = true)
                 )
                 insertUnitFcu(UnitFcuEntity(unitId = unitId, roomId = roomId, label = row.fcuLabel?.takeIf { it.isNotBlank() }?.trim() ?: "${row.roomName.trim()} FCU"))
             }
@@ -523,8 +519,7 @@ abstract class ChwDao {
         draft.units.forEach { row ->
             val towerKey = norm(row.towerCode)
             val floorId = floorIds[towerKey to row.floorNumber]
-            val expectedType = if (row.unitType == ImportedUnitType.APARTMENT) LocationType.APARTMENT else LocationType.TOWNHOUSE
-            val location = floorId?.let { getLocationChildren(it).firstOrNull { child -> norm(child.code) == norm(row.unitCode) && child.type == expectedType } }
+            val location = floorId?.let { getLocationChildren(it).firstOrNull { child -> norm(child.code) == norm(row.unitCode) && child.type in setOf(LocationType.UNIT, LocationType.APARTMENT, LocationType.TOWNHOUSE) } }
             if (location == null) {
                 newUnits++
                 newUnitFcus += fcuRows[Triple(towerKey, row.floorNumber, norm(row.unitCode))].orEmpty().size
@@ -631,10 +626,9 @@ abstract class ChwDao {
         draft.units.forEach { row ->
             val towerKey = norm(row.towerCode)
             val floorId = checkNotNull(floorIds[towerKey to row.floorNumber]) { "Unknown floor for unit " + row.unitCode }
-            val unitType = if (row.unitType == ImportedUnitType.APARTMENT) UnitType.APARTMENT else UnitType.TOWNHOUSE
-            val locType = if (unitType == UnitType.APARTMENT) LocationType.APARTMENT else LocationType.TOWNHOUSE
-            val oldLoc = getLocationChildren(floorId).firstOrNull { norm(it.code) == norm(row.unitCode) && it.type == locType }
-            val locationId = oldLoc?.id ?: insertLocationInternal(LocationEntity(siteAreaId = residentialArea.id, parentLocationId = floorId, type = locType, code = row.unitCode.trim(), displayName = row.unitCode.trim(), createdAt = updatedAt))
+            val unitType = row.unitType.trim()
+            val oldLoc = getLocationChildren(floorId).firstOrNull { norm(it.code) == norm(row.unitCode) && it.type in setOf(LocationType.UNIT, LocationType.APARTMENT, LocationType.TOWNHOUSE) }
+            val locationId = oldLoc?.id ?: insertLocationInternal(LocationEntity(siteAreaId = residentialArea.id, parentLocationId = floorId, type = LocationType.UNIT, code = row.unitCode.trim(), displayName = row.unitCode.trim(), createdAt = updatedAt))
             val rows = fcuRows[Triple(towerKey, row.floorNumber, norm(row.unitCode))].orEmpty()
             val config = getUnitConfiguration(locationId)
             if (config == null) {
@@ -644,7 +638,7 @@ abstract class ChwDao {
                     insertUnitFcu(UnitFcuEntity(unitId = unitId, roomId = roomId, label = f.fcuLabel?.takeIf { it.isNotBlank() }?.trim() ?: f.roomName.trim() + " FCU"))
                 }
             } else {
-                require(config.unitType == unitType) { "Unit type change is blocked for existing unit " + row.unitCode }
+                require(config.unitType.equals(unitType, ignoreCase = true)) { "Unit type change is blocked for existing unit " + row.unitCode }
                 val rooms = getUnitRooms(config.id).associateBy { norm(it.roomKey) }
                 val fcus = getUnitFcus(config.id).associateBy { it.roomId }
                 val additions = rows.filter { norm(it.roomKey) !in rooms.keys }
@@ -742,10 +736,6 @@ abstract class ChwDao {
         require(createdAt >= 0) { "Creation time cannot be negative" }
         val floor = checkNotNull(getLocation(floorId)) { "Floor does not exist" }
         require(floor.type == LocationType.FLOOR) { "Units can only be added under a floor" }
-        val floorNumber = floor.code.removePrefix("F").toIntOrNull()
-            ?: throw IllegalArgumentException("Floor code is invalid")
-        val expectedType = if (floorNumber <= 2) UnitType.TOWNHOUSE else UnitType.APARTMENT
-        require(unitType == expectedType) { "This floor only accepts $expectedType units" }
         require(!hasActiveChildCode(floorId, normalizedCode)) { "This unit identifier already exists on this floor" }
 
         return insertLocationInternal(
@@ -1004,7 +994,7 @@ abstract class ChwDao {
         require(executionOrder >= 1) { "Execution order must be 1 or greater" }
         val location = checkNotNull(getLocation(locationId)) { "Location does not exist" }
         require(location.archivedAt == null) { "Archived locations cannot be updated" }
-        require(location.type in listOf(LocationType.ZONE, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
+        require(location.type in listOf(LocationType.ZONE, LocationType.UNIT, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
             "Controls can only be set for a Zone, Apartment or Townhouse"
         }
         val previous = getLocationControl(locationId)
@@ -1046,22 +1036,22 @@ abstract class ChwDao {
     @Transaction
     open suspend fun createUnitConfiguration(
         locationId: Long,
-        unitType: UnitType,
+        unitType: String,
         rooms: List<UnitRoomInput>,
         createdAt: Long
     ): Long {
         val location = checkNotNull(getLocation(locationId)) { "Target location does not exist" }
-        val expectedLocationType = when (unitType) {
-            UnitType.APARTMENT -> LocationType.APARTMENT
-            UnitType.TOWNHOUSE -> LocationType.TOWNHOUSE
+        val normalizedUnitType = unitType.trim()
+        require(normalizedUnitType.isNotEmpty()) { "Unit type cannot be blank" }
+        require(location.type in setOf(LocationType.UNIT, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
+            "Target location must be a residential unit"
         }
-        require(location.type == expectedLocationType) { "Unit type does not match target location" }
         require(getUnitConfiguration(locationId) == null) { "This location already has a unit configuration" }
         require(rooms.map(UnitRoomInput::roomKey).distinct().size == rooms.size) { "Room keys must be unique" }
         require(rooms.all { it.roomKey.isNotBlank() && it.displayName.isNotBlank() }) { "Room names cannot be blank" }
 
         val unitId = insertUnitConfiguration(
-            UnitConfigurationEntity(locationId = locationId, unitType = unitType, createdAt = createdAt)
+            UnitConfigurationEntity(locationId = locationId, unitType = normalizedUnitType, createdAt = createdAt)
         )
         rooms.forEach { input ->
             val roomId = insertUnitRoom(
@@ -1282,7 +1272,7 @@ abstract class ChwDao {
 
         assignments.forEach { draft ->
             val location = checkNotNull(getLocation(draft.locationId)) { "A planned location no longer exists" }
-            check(location.archivedAt == null && location.type in setOf(LocationType.ZONE, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
+            check(location.archivedAt == null && location.type in setOf(LocationType.ZONE, LocationType.UNIT, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
                 "Choose an active Part/Zone, Apartment or Townhouse"
             }
             val stages = if (draft.workType == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES else WorkTrackingRepository.FCU_STAGES
@@ -1630,7 +1620,7 @@ abstract class ChwDao {
     @Query("SELECT * FROM workers WHERE id = :workerId LIMIT 1")
     abstract suspend fun getWorkerById(workerId: Long): WorkerEntity?
 
-    @Query("SELECT * FROM locations WHERE archivedAt IS NULL AND type IN ('ZONE', 'APARTMENT', 'TOWNHOUSE') ORDER BY displayName COLLATE NOCASE, code COLLATE NOCASE")
+    @Query("SELECT * FROM locations WHERE archivedAt IS NULL AND type IN ('ZONE', 'UNIT', 'APARTMENT', 'TOWNHOUSE') ORDER BY displayName COLLATE NOCASE, code COLLATE NOCASE")
     abstract suspend fun getAssignableLocations(): List<LocationEntity>
 
     @Query("SELECT * FROM teams WHERE id = :teamId AND archivedAt IS NULL LIMIT 1")
@@ -1809,7 +1799,7 @@ abstract class ChwDao {
         if (workType == WorkType.FCU) {
             val hasConfiguredFcu = when (targetLocation.type) {
                 LocationType.ZONE -> getServiceEquipmentForZone(locationId).any { it.equipmentType == ServiceEquipmentType.FCU }
-                LocationType.APARTMENT, LocationType.TOWNHOUSE -> getUnitConfiguration(locationId)?.let { getUnitFcus(it.id).isNotEmpty() } == true
+                LocationType.UNIT, LocationType.APARTMENT, LocationType.TOWNHOUSE -> getUnitConfiguration(locationId)?.let { getUnitFcus(it.id).isNotEmpty() } == true
                 else -> false
             }
             check(hasConfiguredFcu) { "This location has no configured FCU work scopes" }
@@ -1919,7 +1909,7 @@ abstract class ChwDao {
             (SELECT COUNT(*) FROM worker_assignments WHERE endedAt IS NULL) AS assignedWorkers,
             (SELECT COUNT(*) FROM work_groups WHERE endedAt IS NULL) AS activeWorkGroups,
             (SELECT COUNT(*) FROM teams WHERE archivedAt IS NULL) AS activeTeams,
-            (SELECT COUNT(*) FROM locations WHERE archivedAt IS NULL AND type IN ('APARTMENT', 'TOWNHOUSE')) AS totalUnits,
+            (SELECT COUNT(*) FROM locations WHERE archivedAt IS NULL AND type IN ('UNIT', 'APARTMENT', 'TOWNHOUSE')) AS totalUnits,
             (SELECT COUNT(*) FROM location_controls lc INNER JOIN locations l ON l.id = lc.locationId
                 WHERE lc.isReady = 1 AND l.archivedAt IS NULL) AS readyLocations,
             (SELECT COUNT(*) FROM work_stage_executions WHERE status = 'IN_PROGRESS') AS inProgressStages,
@@ -2236,7 +2226,7 @@ abstract class ChwDao {
 
 @Database(
     entities = [ProjectEntity::class, ProjectImportIdentityEntity::class, SiteAreaEntity::class, LocationEntity::class, UnitConfigurationEntity::class, UnitRoomEntity::class, UnitFcuEntity::class, WorkerEntity::class, TeamEntity::class, TeamMembershipEntity::class, WorkGroupEntity::class, WorkGroupMemberEntity::class, AttendanceEntity::class, DailyPlanEntity::class, PlannedAssignmentEntity::class, PlannedAssignmentWorkerEntity::class, WorkerAssignmentEntity::class, ServiceEquipmentEntity::class, WorkItemEntity::class, WorkStageExecutionEntity::class, LocationControlEntity::class, ConsultantHandoverEntity::class, ActionAlertEntity::class, ActivityEventEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(ChwConverters::class)

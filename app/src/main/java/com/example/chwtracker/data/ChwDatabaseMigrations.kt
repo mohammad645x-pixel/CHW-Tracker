@@ -76,3 +76,11 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         database.execSQL("CREATE INDEX IF NOT EXISTS index_worker_assignments_workItemId ON worker_assignments(workItemId)")
     }
 }
+
+
+/** Converts residential location classification to a generic unit node without deleting history. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL("UPDATE locations SET type = 'UNIT' WHERE type IN ('APARTMENT', 'TOWNHOUSE')")
+    }
+}

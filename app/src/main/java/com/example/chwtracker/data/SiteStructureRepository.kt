@@ -39,7 +39,7 @@ class SiteStructureRepository(
 
     suspend fun addUnit(
         floorId: Long,
-        unitType: UnitType,
+        unitType: String,
         drawingUnitCode: String,
         createdAt: Long
     ): Long {

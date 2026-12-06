@@ -28,13 +28,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.chwtracker.data.AreaType
 import com.example.chwtracker.data.ChwDatabaseProvider
-import com.example.chwtracker.data.ConsultantHandoverRepository
-import com.example.chwtracker.data.ExecutionStatus
 import com.example.chwtracker.data.LocationEntity
 import com.example.chwtracker.data.ServiceEquipmentEntity
 import com.example.chwtracker.data.ServiceEquipmentType
 import com.example.chwtracker.data.SiteStructureRepository
-import com.example.chwtracker.data.WorkTrackingRepository
 import kotlinx.coroutines.launch
 
 @Composable
@@ -43,7 +40,6 @@ fun ServiceAreaScreen(initialLocationId: Long? = null, initialProjectId: Long? =
     val scope = rememberCoroutineScope()
     val dao = remember { ChwDatabaseProvider.get(context).chwDao() }
     val sites = remember(dao) { SiteStructureRepository(dao) }
-    val work = remember(dao) { WorkTrackingRepository(dao) }
 
     var projectName by remember { mutableStateOf("") }
     var projectId by remember { mutableStateOf<Long?>(null) }
@@ -56,7 +52,6 @@ fun ServiceAreaScreen(initialLocationId: Long? = null, initialProjectId: Long? =
     var description by remember { mutableStateOf("") }
     var equipmentType by remember { mutableStateOf(ServiceEquipmentType.FCU) }
     var typeMenu by remember { mutableStateOf(false) }
-    var tracking by remember { mutableStateOf<com.example.chwtracker.data.UnitWorkTracking?>(null) }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
@@ -64,9 +59,8 @@ fun ServiceAreaScreen(initialLocationId: Long? = null, initialProjectId: Long? =
         scope.launch {
             try {
                 equipment = dao.getServiceEquipmentForZone(zoneId)
-                tracking = work.loadServiceZone(zoneId, System.currentTimeMillis())
             } catch (error: Throwable) {
-                message = error.message ?: "Could not load service-zone tracking."
+                message = error.message ?: "Could not load service-zone equipment."
             }
         }
     }
@@ -86,7 +80,6 @@ fun ServiceAreaScreen(initialLocationId: Long? = null, initialProjectId: Long? =
             selectedZone = null
             zones = emptyList()
             equipment = emptyList()
-            tracking = null
             message = "Project loaded: ${project.name}"
         } catch (error: Throwable) {
             message = error.message ?: "Could not load selected project."
@@ -117,7 +110,6 @@ fun ServiceAreaScreen(initialLocationId: Long? = null, initialProjectId: Long? =
             zones = sites.getChildren(level.id)
             selectedZone = target
             equipment = dao.getServiceEquipmentForZone(target.id)
-            tracking = work.loadServiceZone(target.id, System.currentTimeMillis())
             message = "Opened alert target in Service Area."
         } catch (error: Throwable) {
             message = error.message ?: "Could not open alert target."
@@ -128,9 +120,9 @@ fun ServiceAreaScreen(initialLocationId: Long? = null, initialProjectId: Long? =
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Service Area", style = MaterialTheme.typography.headlineSmall)
+        Text("Service Area Setup", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Register FCU, FAHU and AHU equipment by its actual Part/Zone. Service FCUs use the same Pipe and FCU workflow as residential units.",
+            "Manage service levels, Parts/Zones and the FCU, FAHU and AHU equipment registered at each actual location.",
             style = MaterialTheme.typography.bodyMedium
         )
         OutlinedTextField(
@@ -154,7 +146,6 @@ fun ServiceAreaScreen(initialLocationId: Long? = null, initialProjectId: Long? =
                     selectedZone = null
                     zones = emptyList()
                     equipment = emptyList()
-                    tracking = null
                     message = "Service Area loaded."
                 } catch (error: Throwable) {
                     message = error.message ?: "Could not open project."
@@ -176,7 +167,6 @@ fun ServiceAreaScreen(initialLocationId: Long? = null, initialProjectId: Long? =
                                     zones = sites.getChildren(level.id)
                                     selectedZone = null
                                     equipment = emptyList()
-                                    tracking = null
                                 } catch (error: Throwable) {
                                     message = error.message ?: "Could not load Parts."
                                 }
@@ -246,7 +236,6 @@ fun ServiceAreaScreen(initialLocationId: Long? = null, initialProjectId: Long? =
                                 equipmentName = ""
                                 description = ""
                                 equipment = dao.getServiceEquipmentForZone(zone.id)
-                                tracking = work.loadServiceZone(zone.id, System.currentTimeMillis())
                                 message = "Equipment registered."
                             } catch (error: Throwable) {
                                 message = error.message ?: "Equipment could not be registered."
@@ -262,90 +251,12 @@ fun ServiceAreaScreen(initialLocationId: Long? = null, initialProjectId: Long? =
                         Text("${item.equipmentName} · ${item.equipmentType.name}")
                         if (item.description.isNotBlank()) Text(item.description, style = MaterialTheme.typography.bodySmall)
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text("Pipe and FCU work", style = MaterialTheme.typography.titleMedium)
-                    Button(enabled = !busy, onClick = { refreshZone(zone.id) }) { Text("Refresh work progress") }
-                    tracking?.let { data ->
-                        Text("PIPE SYSTEM", style = MaterialTheme.typography.titleSmall)
-                        data.pipeStages.forEach { stage ->
-                            ServiceWorkStageRow(stage.stageKey, stage.status, busy) { status ->
-                                scope.launch {
-                                    busy = true
-                                    try {
-                                        work.updateStage(stage, status, System.currentTimeMillis())
-                                        tracking = work.loadServiceZone(zone.id, System.currentTimeMillis())
-                                    } catch (error: Throwable) {
-                                        message = error.message ?: "Could not update stage."
-                                    } finally {
-                                        busy = false
-                                    }
-                                }
-                            }
-                        }
-                        data.fcuStages.forEach { (id, stages) ->
-                            Text(data.fcuLabels[id] ?: "FCU $id", style = MaterialTheme.typography.titleSmall)
-                            stages.forEach { stage ->
-                                ServiceWorkStageRow(stage.stageKey, stage.status, busy) { status ->
-                                    scope.launch {
-                                        busy = true
-                                        try {
-                                            work.updateStage(stage, status, System.currentTimeMillis())
-                                            tracking = work.loadServiceZone(zone.id, System.currentTimeMillis())
-                                        } catch (error: Throwable) {
-                                            message = error.message ?: "Could not update stage."
-                                        } finally {
-                                            busy = false
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        ConsultantHandoverPanel(locationId = zone.id, fcuLabels = data.fcuLabels, dao = dao)
-                    }
+
                 }
             }
         }
         if (message.isNotBlank()) {
             Text(message, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
         }
-    }
-}
-
-@Composable
-private fun ServiceWorkStageRow(
-    title: String,
-    status: ExecutionStatus,
-    busy: Boolean,
-    onStatus: (ExecutionStatus) -> Unit
-) {
-    var confirmReopen by remember(title) { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text("Status: ${status.name.replace('_', ' ')}", style = MaterialTheme.typography.bodySmall)
-            if (status != ExecutionStatus.COMPLETED) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.IN_PROGRESS) }) { Text("Start") }
-                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.ON_HOLD) }) { Text("Hold") }
-                    Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.COMPLETED) }) { Text("Complete") }
-                }
-            } else {
-                Button(enabled = !busy, onClick = { confirmReopen = true }) { Text("Reopen") }
-            }
-        }
-    }
-    if (confirmReopen) {
-        AlertDialog(
-            onDismissRequest = { confirmReopen = false },
-            title = { Text("Reopen completed stage?") },
-            text = { Text("The stage will return to In Progress. Its previous completion remains in the activity history.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmReopen = false
-                    onStatus(ExecutionStatus.IN_PROGRESS)
-                }) { Text("Reopen") }
-            },
-            dismissButton = { TextButton(onClick = { confirmReopen = false }) { Text("Cancel") } }
-        )
     }
 }

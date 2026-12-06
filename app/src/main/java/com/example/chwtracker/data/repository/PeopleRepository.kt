@@ -16,7 +16,7 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         people.observeAssignmentsForWorker(projectId, workerId)
 
     private suspend fun requireProject(projectId: Long) {
-        require(projectId > 0L && structure.projectExists(projectId)) { "Project not found" }
+        require(projectId > 0L && database.projectDao().projectExists(projectId)) { "Project not found" }
     }
 
     suspend fun addTeam(projectId: Long, team: TeamEntity): Long = database.withTransaction {

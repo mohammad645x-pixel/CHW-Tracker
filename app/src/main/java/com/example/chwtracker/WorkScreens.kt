@@ -40,6 +40,8 @@ import com.example.chwtracker.data.CarryForwardStageRow
 import com.example.chwtracker.data.ChwDao
 import com.example.chwtracker.data.ExecutionStatus
 import com.example.chwtracker.data.LocationType
+import com.example.chwtracker.data.WorkerEntity
+import com.example.chwtracker.data.WorkerAssignmentEntity
 import com.example.chwtracker.data.UnitWorkTracking
 import com.example.chwtracker.data.WorkStageExecutionEntity
 import com.example.chwtracker.data.WorkTrackingRepository
@@ -144,7 +146,8 @@ fun WorkExecutionScreen(
     projectId: Long?,
     locationId: Long?,
     onBack: () -> Unit,
-    onOpenUnits: (Long) -> Unit
+    onOpenUnits: (Long) -> Unit,
+    onOpenPeople: () -> Unit
 ) {
     val repository = remember(dao) { WorkTrackingRepository(dao) }
     val scope = rememberCoroutineScope()
@@ -156,6 +159,7 @@ fun WorkExecutionScreen(
     var busy by remember(locationId) { mutableStateOf(false) }
     var message by remember(locationId) { mutableStateOf("") }
     var configurationMissing by remember(locationId) { mutableStateOf(false) }
+    var assignedWorkers by remember(locationId, projectId) { mutableStateOf<List<Pair<WorkerEntity, WorkerAssignmentEntity>>>(emptyList()) }
 
     suspend fun reload() {
         val id = locationId ?: error("Select a work location.")
@@ -178,6 +182,11 @@ fun WorkExecutionScreen(
                 } else repository.load(id, System.currentTimeMillis())
             }
             else -> error("Choose a unit or service Part/Zone to manage its work.")
+        }
+        val currentProjectId = checkNotNull(projectId)
+        assignedWorkers = dao.getActiveWorkersForProject(currentProjectId).mapNotNull { worker ->
+            val assignment = dao.getActiveAssignmentForProject(worker.id, currentProjectId)
+            if (assignment?.locationId == id) worker to assignment else null
         }
     }
 
@@ -252,6 +261,27 @@ fun WorkExecutionScreen(
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                     Text("Location type: ${locationType?.name?.replace('_', ' ')}",
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Assigned Crew · ${assignedWorkers.size}", modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                OutlinedButton(onClick = onOpenPeople) { Text("Manage People") }
+            }
+            if (assignedWorkers.isEmpty()) {
+                Text("No workers are assigned to this location yet.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            } else {
+                assignedWorkers.forEach { (worker, assignment) ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(worker.fullName, fontWeight = FontWeight.SemiBold)
+                            Text("${worker.workerCode} · ${worker.jobTitle.name.replace('_', ' ')}",
+                                style = MaterialTheme.typography.bodySmall)
+                            Text("${assignment.workType.name} · ${assignment.stageKey}",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
             if (current.pipeStages.isNotEmpty()) {

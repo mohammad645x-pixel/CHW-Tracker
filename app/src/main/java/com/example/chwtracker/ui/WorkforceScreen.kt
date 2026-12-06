@@ -497,7 +497,7 @@ fun WorkforceScreen(projectId: Long?) {
                         scope.launch {
                             busy = true
                             try {
-                                endWorkdayResult = dao.endWorkday(today, System.currentTimeMillis())
+                                endWorkdayResult = dao.endWorkday(projectId, today, System.currentTimeMillis())
                                 confirmEndWorkday = false
                                 reload++
                             } catch (e: Exception) {

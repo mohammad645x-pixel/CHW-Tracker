@@ -49,7 +49,14 @@ private enum class ReportKind(val title: String, val filePrefix: String) {
 }
 
 @Composable
-fun ReportsScreen(dao: ChwDao) {
+fun ReportsScreen(dao: ChwDao, projectId: Long?) {
+    if (projectId == null) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Select a project first", style = MaterialTheme.typography.titleLarge)
+            Text("PDF reports are generated from the currently selected project only.")
+        }
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var reportDate by remember { mutableStateOf(LocalDate.now().toString()) }
@@ -75,7 +82,7 @@ fun ReportsScreen(dao: ChwDao) {
                 status = null
                 try {
                     val lines = withContext(Dispatchers.IO) {
-                        buildReportLines(dao, kind, reportDate, fromDate, toDate, workerFilter, teamFilter, locationFilter)
+                        buildReportLines(dao, projectId, kind, reportDate, fromDate, toDate, workerFilter, teamFilter, locationFilter)
                     }
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri, "w")?.use { output ->
@@ -198,6 +205,7 @@ private fun reportDescription(kind: ReportKind): String = when (kind) {
 
 private suspend fun buildReportLines(
     dao: ChwDao,
+    projectId: Long,
     kind: ReportKind,
     date: String,
     fromDate: String,
@@ -229,9 +237,9 @@ private suspend fun buildReportLines(
 
     return when (kind) {
         ReportKind.DAILY -> {
-            val workers = dao.getActiveWorkers()
-            val attendance = dao.getAttendanceForDate(date).associateBy { it.workerId }
-            val movements = dao.getAssignmentMovementHistory(Int.MAX_VALUE)
+            val workers = dao.getActiveWorkersForProject(projectId)
+            val attendance = dao.getAttendanceForProjectDate(projectId, date).associateBy { it.workerId }
+            val movements = dao.getAssignmentMovementHistoryForProject(projectId, Int.MAX_VALUE)
                 .filter { Instant.ofEpochMilli(it.startedAt).atZone(ZoneId.systemDefault()).toLocalDate().toString() == date }
                 .filter { matches(it.workerCode, workerFilter) || matches(it.workerName, workerFilter) }
                 .filter { matches(it.locationName, locationFilter) }
@@ -255,10 +263,10 @@ private suspend fun buildReportLines(
         }
         ReportKind.WORKER -> {
             val workers = dao.getAllWorkersForReport()
-            val teams = dao.getTeamMovementHistory(Int.MAX_VALUE)
+            val teams = dao.getTeamMovementHistoryForProject(projectId, Int.MAX_VALUE)
                 .filter { overlapsRange(it.startedAt, it.endedAt) }
                 .filter { matches(it.teamName, teamFilter) }
-            val assignments = dao.getAssignmentMovementHistory(Int.MAX_VALUE)
+            val assignments = dao.getAssignmentMovementHistoryForProject(projectId, Int.MAX_VALUE)
                 .filter { inRange(it.startedAt) || (it.endedAt?.let(::inRange) == true) }
                 .filter { matches(it.locationName, locationFilter) }
             val selectedWorkerIds = workers.filter { matches(it.workerCode, workerFilter) || matches(it.fullName, workerFilter) }
@@ -281,7 +289,7 @@ private suspend fun buildReportLines(
         }
         ReportKind.TEAM -> {
             val teams = dao.getAllTeamsForReport()
-            val movements = dao.getTeamMovementHistory(Int.MAX_VALUE)
+            val movements = dao.getTeamMovementHistoryForProject(projectId, Int.MAX_VALUE)
                 .filter { inRange(it.startedAt) || (it.endedAt?.let(::inRange) == true) }
                 .filter { matches(it.workerCode, workerFilter) || matches(it.workerName, workerFilter) }
             buildList {
@@ -299,7 +307,7 @@ private suspend fun buildReportLines(
             }
         }
         ReportKind.LOCATION -> {
-            val rows = dao.getCarryForwardStages()
+            val rows = dao.getCarryForwardStagesForProject(projectId)
                 .filter { matches(it.locationName, locationFilter) || matches(it.scopeName, locationFilter) }
             buildList {
                 add("Unfinished work by location and independent work scope")

@@ -1,5 +1,6 @@
 package com.example.chwtracker
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +29,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun ProjectDirectoryPanel(dao: ChwDao) {
+fun ProjectDirectoryPanel(dao: ChwDao, onProjectSelected: (ProjectDirectoryRow) -> Unit) {
     var projects by remember { mutableStateOf<List<ProjectDirectoryRow>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -64,7 +65,7 @@ fun ProjectDirectoryPanel(dao: ChwDao) {
             }
             else -> projects.forEach { project ->
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().clickable { onProjectSelected(project) },
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {

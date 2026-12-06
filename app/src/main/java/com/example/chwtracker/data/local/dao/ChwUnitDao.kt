@@ -30,6 +30,9 @@ interface ProjectDao {
     @Query("SELECT * FROM projects WHERE id = :projectId LIMIT 1")
     fun observeProjectById(projectId: Long): Flow<ProjectEntity?>
 
+    @Query("SELECT * FROM projects WHERE id = :projectId LIMIT 1")
+    suspend fun getProject(projectId: Long): ProjectEntity?
+
     @Query("SELECT EXISTS(SELECT 1 FROM projects WHERE id = :projectId)")
     suspend fun projectExists(projectId: Long): Boolean
 

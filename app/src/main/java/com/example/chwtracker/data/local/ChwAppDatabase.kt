@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.chwtracker.data.local.dao.ActivityLogDao
 import com.example.chwtracker.data.local.dao.PeopleDao
 import com.example.chwtracker.data.local.dao.ProjectDao
@@ -41,7 +43,7 @@ import com.example.chwtracker.data.local.entity.WorkerEntity
         WorkerAssignmentEntity::class,
         ActivityLogEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class ChwAppDatabase : RoomDatabase() {
@@ -52,6 +54,35 @@ abstract class ChwAppDatabase : RoomDatabase() {
     abstract fun activityLogDao(): ActivityLogDao
 
     companion object {
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """CREATE TABLE IF NOT EXISTS activity_logs_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        projectId INTEGER NOT NULL,
+                        actionType TEXT NOT NULL,
+                        affectedEntityType TEXT NOT NULL,
+                        affectedEntityId INTEGER,
+                        affectedCode TEXT NOT NULL,
+                        details TEXT NOT NULL,
+                        timestampMillis INTEGER NOT NULL
+                    )"""
+                )
+                database.execSQL(
+                    """INSERT INTO activity_logs_new
+                        (id, projectId, actionType, affectedEntityType, affectedEntityId,
+                         affectedCode, details, timestampMillis)
+                       SELECT id, projectId, actionType, affectedEntityType, affectedEntityId,
+                              affectedCode, details, timestampMillis
+                       FROM activity_logs"""
+                )
+                database.execSQL("DROP TABLE activity_logs")
+                database.execSQL("ALTER TABLE activity_logs_new RENAME TO activity_logs")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_activity_logs_projectId_timestampMillis ON activity_logs(projectId, timestampMillis)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_activity_logs_projectId_actionType ON activity_logs(projectId, actionType)")
+            }
+        }
+
         // Keep the previous database file intact while the new project-scoped
         // schema is introduced. A dedicated migration can later import legacy
         // records without risking destructive fallback on existing user data.
@@ -67,6 +98,7 @@ abstract class ChwAppDatabase : RoomDatabase() {
                     ChwAppDatabase::class.java,
                     DATABASE_NAME
                 )
+                    .addMigrations(MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

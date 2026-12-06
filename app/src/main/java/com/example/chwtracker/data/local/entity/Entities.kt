@@ -398,14 +398,6 @@ data class WorkerAssignmentEntity(
 // ==========================================
 @Entity(
     tableName = "activity_logs",
-    foreignKeys = [
-        ForeignKey(
-            entity = ProjectEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["projectId"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ],
     indices = [
         Index(value = ["projectId", "timestampMillis"]),
         Index(value = ["projectId", "actionType"])

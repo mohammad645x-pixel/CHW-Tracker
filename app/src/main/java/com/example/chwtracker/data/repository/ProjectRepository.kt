@@ -44,8 +44,19 @@ class ProjectRepository(private val database: ChwAppDatabase) {
         )
     }
 
-    suspend fun delete(projectId: Long) = database.withTransaction {
-        require(projectId > 0L && database.projectDao().projectExists(projectId)) { "Project not found" }
+    suspend fun delete(projectId: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
+        require(projectId > 0L) { "Project not found" }
+        val project = database.projectDao().getProject(projectId)
+            ?: throw IllegalArgumentException("Project not found")
+        database.activityLogDao().insertLog(
+            ActivityLogEntity(
+                projectId = projectId, actionType = "PROJECT_DELETE",
+                affectedEntityType = "PROJECT", affectedEntityId = projectId,
+                affectedCode = project.projectCode,
+                details = "Project deleted; related project data removed by cascade",
+                timestampMillis = nowMillis
+            )
+        )
         check(database.projectDao().deleteProjectById(projectId) == 1) { "Project could not be deleted" }
     }
 }

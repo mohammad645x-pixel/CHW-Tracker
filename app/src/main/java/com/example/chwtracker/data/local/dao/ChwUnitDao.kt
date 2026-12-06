@@ -92,7 +92,7 @@ interface StructureDao {
     suspend fun isFcuPipeScopeApproved(projectId: Long, fcuId: Long): Boolean?
 
     @Query("UPDATE unit_fcus SET pipeScopeApproved = :approved WHERE id = :fcuId AND projectId = :projectId")
-    suspend fun setFcuPipeScopeApproved(projectId: Long, fcuId: Long, approved: Boolean)
+    suspend fun setFcuPipeScopeApproved(projectId: Long, fcuId: Long, approved: Boolean): Int
 
     @Query("SELECT * FROM service_equipment WHERE projectId = :projectId ORDER BY equipmentCode ASC")
     fun observeServiceEquipment(projectId: Long): Flow<List<ServiceEquipmentEntity>>
@@ -104,7 +104,7 @@ interface StructureDao {
     suspend fun isEquipmentPipeScopeApproved(projectId: Long, equipmentId: Long): Boolean?
 
     @Query("UPDATE service_equipment SET pipeScopeApproved = :approved WHERE id = :equipmentId AND projectId = :projectId")
-    suspend fun setEquipmentPipeScopeApproved(projectId: Long, equipmentId: Long, approved: Boolean)
+    suspend fun setEquipmentPipeScopeApproved(projectId: Long, equipmentId: Long, approved: Boolean): Int
 }
 
 @Dao
@@ -157,7 +157,7 @@ interface WorkStageDao {
         SET workStatus = 'IN_PROGRESS',
             completedAtMillis = NULL,
             updatedAtMillis = :nowMillis
-        WHERE id = :stageId AND projectId = :projectId
+        WHERE id = :stageId AND projectId = :projectId AND workStatus = 'COMPLETED'
     """)
     suspend fun reopenStage(projectId: Long, stageId: Long, nowMillis: Long): Int
 

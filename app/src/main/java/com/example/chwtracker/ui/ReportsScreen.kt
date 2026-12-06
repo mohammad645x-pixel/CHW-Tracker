@@ -1,6 +1,7 @@
 package com.example.chwtracker.ui
 
 import com.example.chwtracker.ProjectImportPreviewPanel
+import com.example.chwtracker.data.importing.ProjectWorkbookExporter
 
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -76,6 +77,31 @@ fun ReportsScreen(dao: ChwDao, projectId: Long?) {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
 
+    val createExcel = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri: Uri? ->
+        if (uri == null) {
+            status = "Excel export cancelled."
+        } else {
+            scope.launch {
+                busy = true
+                status = null
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri, "w")?.use { output ->
+                            ProjectWorkbookExporter(dao).write(projectId, output)
+                        } ?: error("Unable to open the selected Excel file.")
+                    }
+                    status = "Project data and work progress exported successfully."
+                } catch (failure: Exception) {
+                    status = "Excel export failed: ${failure.message ?: "Unknown error"}"
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
     val createPdf = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri: Uri? ->
@@ -110,6 +136,19 @@ fun ReportsScreen(dao: ChwDao, projectId: Long?) {
                 }
             }
         }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Text("Project Data Export", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "Export the selected project's site structure, units, FCU setup, current work-stage statuses, start/completion dates, and consultant handover history into one Excel workbook.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Button(
+            enabled = !busy,
+            onClick = { createExcel.launch("${projectId}_Project_Data_and_Progress.xlsx") }
+        ) { Text(if (busy) "Exporting Excel…" else "Export Project Data + Progress to Excel") }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {

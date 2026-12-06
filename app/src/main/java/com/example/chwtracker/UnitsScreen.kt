@@ -39,7 +39,7 @@ import com.example.chwtracker.data.UnitConfigurationRepository
 import kotlinx.coroutines.launch
 
 @Composable
-fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null, onLocationConsumed: () -> Unit = {}) {
+fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null, onLocationConsumed: () -> Unit = {}, onOpenServiceSetup: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = remember { ChwDatabaseProvider.get(context).chwDao() }
@@ -143,7 +143,10 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        Text("Site & Unit Setup", style = MaterialTheme.typography.headlineSmall)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onOpenServiceSetup) { Text("Service Equipment Setup") }
+        }
+        Text("Residential Structure & Unit Setup", style = MaterialTheme.typography.headlineSmall)
         Text(
             projectName.takeIf { it.isNotBlank() }?.let { "Project: $it" }
                 ?: "Select an imported project from Dashboard. Import new projects from PDF > Import & Export.",

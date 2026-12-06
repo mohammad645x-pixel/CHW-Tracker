@@ -720,7 +720,7 @@ private fun DailyPlanningPanel(
     LaunchedEffect(planDate, kind, revision, refreshKey) {
         loading = true
         try {
-            locations = dao.getAssignableLocations()
+            locations = dao.getAssignableLocationsForProject(projectId)
             carryForwardStages = dao.getCarryForwardStagesForProject(projectId)
             attendance = dao.getAttendanceForProjectDate(projectId, planDate).associate { it.workerId to it.status }
             plan = dao.getDailyPlan(projectId, planDate, kind)

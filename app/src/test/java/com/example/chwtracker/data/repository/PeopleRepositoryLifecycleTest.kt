@@ -93,9 +93,8 @@ class PeopleRepositoryLifecycleTest {
         repository.deleteTeam(projectA, teamId, 18L)
 
         assertTrue(repository.observeTeams(projectA).first().isEmpty())
-        assertEquals(teamId, null)
-        assertEquals(null, repository.observeWorkers(projectA).first().single().teamId)
-        assertEquals(null, repository.observeAssignments(projectA).first().single().teamId)
+        assertNull(repository.observeWorkers(projectA).first().single().teamId)
+        assertNull(repository.observeAssignments(projectA).first().single().teamId)
         assertTrue(repository.observeAssignments(projectA).first().any { it.id == detachedAssignment })
 
         val actions = db.activityLogDao().observeAllLogs(projectA).first().map { it.actionType }

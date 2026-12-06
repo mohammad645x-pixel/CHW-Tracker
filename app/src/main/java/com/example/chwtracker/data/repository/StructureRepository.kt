@@ -132,7 +132,7 @@ class StructureRepository(private val database: ChwAppDatabase) {
     suspend fun updateRoom(projectId: Long, item: RoomEntity, nowMillis: Long = System.currentTimeMillis()) =
         database.withTransaction {
             requireProject(projectId)
-            require(item.projectId == projectId && dao.ownsRoom(projectId, item.id))
+            require(item.projectId == projectId && dao.ownsRoomForUnit(projectId, item.id, item.unitId))
             require(dao.ownsUnit(projectId, item.unitId)) { "Unit belongs to another project or does not exist" }
             dao.updateRoom(item)
             record(projectId, "ROOM", item.id, item.roomCode.ifBlank { item.roomName }, "STRUCTURE_EDIT", nowMillis)

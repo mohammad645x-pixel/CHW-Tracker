@@ -238,6 +238,7 @@ data class DashboardCounts(
     val inProgressStages: Int,
     val onHoldStages: Int,
     val completedStages: Int,
+    val totalStages: Int,
     val presentToday: Int,
     val absentToday: Int,
     val openAlerts: Int
@@ -1931,6 +1932,7 @@ abstract class ChwDao {
             (SELECT COUNT(*) FROM work_stage_executions WHERE status = 'IN_PROGRESS') AS inProgressStages,
             (SELECT COUNT(*) FROM work_stage_executions WHERE status = 'ON_HOLD') AS onHoldStages,
             (SELECT COUNT(*) FROM work_stage_executions WHERE status = 'COMPLETED') AS completedStages,
+            (SELECT COUNT(*) FROM work_stage_executions) AS totalStages,
             (SELECT COUNT(*) FROM attendance WHERE workDate = :workDate AND status = 'PRESENT') AS presentToday,
             (SELECT COUNT(*) FROM attendance WHERE workDate = :workDate AND status = 'ABSENT') AS absentToday,
             (SELECT COUNT(*) FROM action_alerts WHERE resolvedAt IS NULL) AS openAlerts
@@ -1953,6 +1955,7 @@ abstract class ChwDao {
             (SELECT COUNT(*) FROM work_stage_executions wse INNER JOIN work_items wi ON wi.id = wse.workItemId LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE sa.projectId = :projectId AND wse.status = 'IN_PROGRESS') AS inProgressStages,
             (SELECT COUNT(*) FROM work_stage_executions wse INNER JOIN work_items wi ON wi.id = wse.workItemId LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE sa.projectId = :projectId AND wse.status = 'ON_HOLD') AS onHoldStages,
             (SELECT COUNT(*) FROM work_stage_executions wse INNER JOIN work_items wi ON wi.id = wse.workItemId LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE sa.projectId = :projectId AND wse.status = 'COMPLETED') AS completedStages,
+            (SELECT COUNT(*) FROM work_stage_executions wse INNER JOIN work_items wi ON wi.id = wse.workItemId LEFT JOIN service_equipment se ON se.id = wi.serviceEquipmentId INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END INNER JOIN site_areas sa ON sa.id = l.siteAreaId WHERE sa.projectId = :projectId) AS totalStages,
             (SELECT COUNT(*) FROM attendance WHERE projectId = :projectId AND workDate = :workDate AND status = 'PRESENT') AS presentToday,
             (SELECT COUNT(*) FROM attendance WHERE projectId = :projectId AND workDate = :workDate AND status = 'ABSENT') AS absentToday,
             (SELECT COUNT(*) FROM action_alerts aa WHERE aa.resolvedAt IS NULL AND (

@@ -107,7 +107,7 @@ private fun ChwTrackerApp() {
                 item { Spacer(Modifier.height(4.dp)) }
                 item {
                     when (selectedTab) {
-                        0 -> DashboardContent(dao, onProjectSelected = { project ->
+                        0 -> DashboardContent(dao, selectedProjectId, onProjectSelected = { project ->
                             selectedProjectId = project.id
                             selectedProjectName = project.name
                             projectPrefs.edit()
@@ -140,7 +140,7 @@ private fun ChwTrackerApp() {
 }
 
 @Composable
-private fun DashboardContent(dao: ChwDao, onProjectSelected: (com.example.chwtracker.data.ProjectDirectoryRow) -> Unit, onAlertClick: (ActionAlertEntity) -> Unit) {
+private fun DashboardContent(dao: ChwDao, projectId: Long?, onProjectSelected: (com.example.chwtracker.data.ProjectDirectoryRow) -> Unit, onAlertClick: (ActionAlertEntity) -> Unit) {
     var counts by remember { mutableStateOf<DashboardCounts?>(null) }
     var alerts by remember { mutableStateOf<List<ActionAlertEntity>>(emptyList()) }
     var events by remember { mutableStateOf<List<ActivityEventEntity>>(emptyList()) }
@@ -158,9 +158,9 @@ private fun DashboardContent(dao: ChwDao, onProjectSelected: (com.example.chwtra
             error = null
             try {
                 dao.syncActionAlerts(System.currentTimeMillis())
-                counts = dao.getDashboardCounts(today)
-                alerts = dao.getOpenActionAlerts(8)
-                events = dao.getRecentActivityEvents(if (showAllActivity) 100 else 8)
+                counts = projectId?.let { dao.getDashboardCountsForProject(it, today) }
+                alerts = projectId?.let { dao.getOpenActionAlertsForProject(it, 8) }.orEmpty()
+                events = projectId?.let { dao.getRecentActivityEventsForProject(it, if (showAllActivity) 100 else 8) }.orEmpty()
             } catch (failure: Exception) {
                 error = failure.message ?: "Dashboard data could not be loaded"
             } finally {
@@ -169,12 +169,12 @@ private fun DashboardContent(dao: ChwDao, onProjectSelected: (com.example.chwtra
         }
     }
 
-    LaunchedEffect(dao, today, showAllActivity) { refresh() }
+    LaunchedEffect(dao, today, showAllActivity, projectId) { refresh() }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Site dashboard", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Project dashboard", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text("Live operational summary · $today", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

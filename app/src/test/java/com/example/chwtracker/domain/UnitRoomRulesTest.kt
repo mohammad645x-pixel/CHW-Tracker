@@ -8,6 +8,19 @@ import org.junit.Test
 
 class UnitRoomRulesTest {
     @Test
+    fun projectDefinedRoomListsDoNotDependOnUnitType() {
+        val rooms = UnitRoomRules.buildCustomRooms(listOf("Kitchen", "Plant Room", "Roof Terrace"))
+        assertEquals(listOf("Kitchen", "Plant Room", "Roof Terrace"), rooms.map(UnitRoomDraft::displayName))
+        assertTrue(rooms.all(UnitRoomDraft::isCustomName))
+    }
+
+    @Test
+    fun projectDefinedRoomListsRejectBlankAndDuplicateNames() {
+        assertFails { UnitRoomRules.buildCustomRooms(listOf("Room A", " room a ")) }
+        assertFails { UnitRoomRules.buildCustomRooms(listOf("  ")) }
+    }
+
+    @Test
     fun apartmentOptionsAreTheAgreedFixedCatalog() {
         assertEquals(listOf("Living", "MBR", "BR02", "BR03", "MR"), UnitRoomRules.apartmentRoomOptions())
     }

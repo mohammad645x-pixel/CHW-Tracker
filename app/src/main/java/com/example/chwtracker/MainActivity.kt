@@ -164,6 +164,11 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
                             OutlinedButton(onClick = { dialog = "worker" }, enabled = selectedId != null,
                                 modifier = Modifier.fillMaxWidth()) { Text("Add worker") }
                         }
+                        item {
+                            OutlinedButton(onClick = { dialog = "assignment" },
+                                enabled = selectedId != null && workers.isNotEmpty(),
+                                modifier = Modifier.fillMaxWidth()) { Text("Assign worker to location") }
+                        }
                         item { SectionHeader("Teams (" + teams.size + ")") }
                         if (teams.isEmpty()) item { EmptyStateCard("No teams yet", "Create a team for this project.") }
                         items(teams, key = { "team-" + it.id }) { team ->
@@ -195,6 +200,22 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
                         item {
                             OutlinedButton(onClick = { dialog = "tower" }, enabled = selectedId != null,
                                 modifier = Modifier.fillMaxWidth()) { Text("Add tower") }
+                        }
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = { dialog = "zone" }, enabled = levels.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth()) { Text("Add service zone") }
+                                OutlinedButton(onClick = { dialog = "floor" }, enabled = towers.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth()) { Text("Add floor") }
+                                OutlinedButton(onClick = { dialog = "unit" }, enabled = floors.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth()) { Text("Add unit") }
+                                OutlinedButton(onClick = { dialog = "room" }, enabled = units.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth()) { Text("Add room") }
+                                OutlinedButton(onClick = { dialog = "fcu" }, enabled = units.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth()) { Text("Add FCU") }
+                                OutlinedButton(onClick = { dialog = "equipment" }, enabled = zones.isNotEmpty(),
+                                    modifier = Modifier.fillMaxWidth()) { Text("Add service equipment") }
+                            }
                         }
                         item { SectionHeader("Service levels (" + levels.size + ")") }
                         if (levels.isEmpty()) item {
@@ -273,7 +294,53 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
         "worker" -> listOf("Worker full name", "Trade / role", "Worker code (optional)", "Phone (optional)")
         else -> emptyList()
     }
-    if (dialog != null) {
+    val parentDialog = dialog in setOf("zone", "floor", "unit", "room", "fcu", "equipment", "assignment")
+    if (parentDialog) {
+        val options = when (dialog) {
+            "zone" -> levels.map { it.id to (it.levelCode + " — " + it.levelName) }
+            "floor" -> towers.map { it.id to (it.towerCode + " — " + it.towerName) }
+            "unit" -> floors.map { it.id to (it.floorCode + " — " + it.floorName) }
+            "room", "fcu" -> units.map { it.id to (it.unitCode + " — " + it.unitType) }
+            "equipment" -> zones.map { it.id to (it.zoneCode + " — " + it.zoneName) }
+            else -> workers.map { it.id to it.fullName }
+        }
+        val relationshipFields = when (dialog) {
+            "zone" -> listOf("Zone code", "Zone name")
+            "floor" -> listOf("Floor code", "Floor name")
+            "unit" -> listOf("Unit code", "Unit type")
+            "room" -> listOf("Room code (optional)", "Room name")
+            "fcu" -> listOf("FCU code", "FCU model (optional)")
+            "equipment" -> listOf("Equipment code", "Equipment type", "Description (optional)")
+            else -> listOf("Work category (SERVICE / RESIDENTIAL)", "Location code", "Assignment date (YYYY-MM-DD)")
+        }
+        RelationshipEntryDialog(
+            title = when (dialog) {
+                "zone" -> "Add service zone"
+                "floor" -> "Add floor"
+                "unit" -> "Add unit"
+                "room" -> "Add room"
+                "fcu" -> "Add FCU"
+                "equipment" -> "Add service equipment"
+                else -> "Assign worker"
+            },
+            parentLabel = if (dialog == "assignment") "Worker" else "Parent record",
+            options = options,
+            fields = relationshipFields,
+            onDismiss = { dialog = null },
+            onSubmit = { parentId, values ->
+                when (dialog) {
+                    "zone" -> workspace.addServiceZone(parentId, values[0], values[1])
+                    "floor" -> workspace.addFloor(parentId, values[0], values[1])
+                    "unit" -> workspace.addUnit(parentId, values[0], values[1])
+                    "room" -> workspace.addRoom(parentId, values[0], values[1])
+                    "fcu" -> workspace.addFcu(parentId, null, values[0], values[1])
+                    "equipment" -> workspace.addServiceEquipment(parentId, values[0], values[1], values[2])
+                    "assignment" -> workspace.assignWorker(parentId, null, values[0], values[1], null, dateCode = values[2])
+                }
+                dialog = null
+            }
+        )
+    } else if (dialog != null) {
         EntryDialog(
             title = when (dialog) {
                 "project" -> "Create project"
@@ -322,6 +389,59 @@ private fun EntryDialog(
             TextButton(
                 enabled = values.take(2).all { it.value.isNotBlank() },
                 onClick = { onSubmit(values.map { it.value.trim() }) }
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+
+@Composable
+private fun RelationshipEntryDialog(
+    title: String,
+    parentLabel: String,
+    options: List<Pair<Long, String>>,
+    fields: List<String>,
+    onDismiss: () -> Unit,
+    onSubmit: (Long, List<String>) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var selectedId by remember(options) { mutableStateOf(options.firstOrNull()?.first) }
+    val values = remember(fields) { fields.map { mutableStateOf("") } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(parentLabel, style = MaterialTheme.typography.labelMedium)
+                Box {
+                    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(options.firstOrNull { it.first == selectedId }?.second ?: "Choose " + parentLabel.lowercase())
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        options.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.second) },
+                                onClick = { selectedId = option.first; expanded = false }
+                            )
+                        }
+                    }
+                }
+                fields.forEachIndexed { index, label ->
+                    OutlinedTextField(
+                        value = values[index].value,
+                        onValueChange = { values[index].value = it },
+                        label = { Text(label) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = selectedId != null && values.firstOrNull()?.value?.isNotBlank() == true,
+                onClick = { selectedId?.let { onSubmit(it, values.map { value -> value.value.trim() }) } }
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }

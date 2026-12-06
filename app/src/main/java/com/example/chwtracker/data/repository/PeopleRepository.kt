@@ -110,6 +110,35 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         id
     }
 
+    suspend fun updateAssignment(
+        projectId: Long,
+        assignment: WorkerAssignmentEntity,
+        nowMillis: Long = System.currentTimeMillis()
+    ) = database.withTransaction {
+        requireProject(projectId)
+        val existing = people.getAssignment(projectId, assignment.id)
+            ?: throw IllegalArgumentException("Assignment not found")
+        require(assignment.projectId == projectId && assignment.id == existing.id) {
+            "Assignment belongs to another project or does not exist"
+        }
+        require(people.ownsWorker(projectId, assignment.workerId)) {
+            "Worker belongs to another project or does not exist"
+        }
+        assignment.teamId?.let {
+            require(people.ownsTeam(projectId, it)) { "Team belongs to another project or does not exist" }
+        }
+        assignment.workStageId?.let {
+            require(people.ownsWorkStage(projectId, it)) { "Work stage belongs to another project or does not exist" }
+        }
+        require(assignment.workCategory.isNotBlank() && assignment.locationCode.isNotBlank() &&
+            assignment.assignedDateCode.isNotBlank() && assignment.status.isNotBlank()) {
+            "Assignment category, location, date and status are required"
+        }
+        people.updateAssignment(assignment)
+        record(projectId, "WORKER_ASSIGNMENT_EDIT", "WORKER_ASSIGNMENT", assignment.id,
+            assignment.locationCode, nowMillis, "Worker assignment updated")
+    }
+
     suspend fun deleteTeam(projectId: Long, teamId: Long, nowMillis: Long = System.currentTimeMillis()) = database.withTransaction {
         requireProject(projectId); val team = people.getTeam(projectId, teamId) ?: throw IllegalArgumentException("Team not found")
         val detachedWorkers = people.clearWorkersTeam(projectId, teamId)

@@ -178,20 +178,26 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
                         if (teams.isEmpty()) item { EmptyStateCard("No teams yet", "Create a team for this project.") }
                         items(teams, key = { "team-" + it.id }) { team ->
                             DataCard(team.teamName, team.specialty.ifBlank { "No specialty set" },
-                                team.foremanName.ifBlank { "No foreman assigned" })
+                                team.foremanName.ifBlank { "No foreman assigned" },
+                                onEdit = { editKind = "team"; editId = team.id; editValues = listOf(team.teamName, team.foremanName, team.specialty) },
+                                onDelete = { pendingDelete = "team" to team.id })
                         }
                         item { SectionHeader("Workers (" + workers.size + ")") }
                         if (workers.isEmpty()) item { EmptyStateCard("No workers yet", "Add workers and assign them to teams.") }
                         items(workers, key = { "worker-" + it.id }) { worker ->
                             DataCard(worker.fullName, worker.tradeRole,
-                                teams.firstOrNull { it.id == worker.teamId }?.teamName ?: "Unassigned team")
+                                teams.firstOrNull { it.id == worker.teamId }?.teamName ?: "Unassigned team",
+                                onEdit = { editKind = "worker"; editId = worker.id; editValues = listOf(worker.fullName, worker.tradeRole, worker.workerCode, worker.phone) },
+                                onDelete = { pendingDelete = "worker" to worker.id })
                         }
                         item { SectionHeader("Assignments (" + assignments.size + ")") }
                         if (assignments.isEmpty()) item { EmptyStateCard("No assignments yet", "Assignment records are isolated by project.") }
                         items(assignments, key = { "assignment-" + it.id }) { assignment ->
                             val workerName = workers.firstOrNull { it.id == assignment.workerId }?.fullName ?: "Worker"
                             DataCard(workerName, assignment.locationCode,
-                                assignment.workCategory + " • " + assignment.assignedDateCode)
+                                assignment.workCategory + " • " + assignment.assignedDateCode + " • " + assignment.status,
+                                onEdit = { editKind = "assignment"; editId = assignment.id; editValues = listOf(assignment.workCategory, assignment.locationCode, assignment.assignedDateCode, assignment.status, assignment.notes) },
+                                onDelete = { pendingDelete = "assignment" to assignment.id })
                         }
                     }
                     3 -> {
@@ -292,6 +298,9 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
             "unit" -> listOf("Unit code", "Unit type")
             "room" -> listOf("Room code (optional)", "Room name")
             "fcu" -> listOf("FCU code", "FCU model")
+            "team" -> listOf("Team name", "Foreman name", "Specialty")
+            "worker" -> listOf("Worker full name", "Trade / role", "Worker code", "Phone")
+            "assignment" -> listOf("Work category", "Location code", "Assignment date (YYYY-MM-DD)", "Status", "Notes")
             else -> listOf("Equipment code", "Equipment type", "Description")
         }
         EntryDialog(
@@ -307,6 +316,9 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
                     "room" -> rooms.firstOrNull { it.id == editId }?.let { workspace.updateRoom(it.copy(roomCode = values[0], roomName = values[1])) }
                     "fcu" -> fcus.firstOrNull { it.id == editId }?.let { workspace.updateFcu(it.copy(fcuCode = values[0], fcuModel = values[1])) }
                     "equipment" -> equipment.firstOrNull { it.id == editId }?.let { workspace.updateServiceEquipment(it.copy(equipmentCode = values[0], equipmentType = values[1], description = values[2])) }
+                    "team" -> teams.firstOrNull { it.id == editId }?.let { workspace.updateTeam(it.copy(teamName = values[0], foremanName = values[1], specialty = values[2])) }
+                    "worker" -> workers.firstOrNull { it.id == editId }?.let { workspace.updateWorker(it.copy(fullName = values[0], tradeRole = values[1], workerCode = values[2], phone = values[3])) }
+                    "assignment" -> assignments.firstOrNull { it.id == editId }?.let { workspace.updateAssignment(it.copy(workCategory = values[0], locationCode = values[1], assignedDateCode = values[2], status = values[3], notes = values[4])) }
                 }
                 editKind = null
             }
@@ -322,12 +334,30 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
             "unit" -> "unit"
             "room" -> "room"
             "fcu" -> "FCU"
+            "team" -> "team"
+            "worker" -> "worker"
+            "assignment" -> "worker assignment"
             else -> "service equipment"
         }
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("Delete " + label + "?") },
-            text = { Text("This permanently deletes the selected " + label + ". Dependent records may also be removed by database relationships. The action will be recorded in this project's activity log.") },
+            text = {
+                val warning = when (kind) {
+                    "team" -> {
+                        val workerCount = workers.count { it.teamId == id }
+                        val assignmentCount = assignments.count { it.teamId == id }
+                        "Deleting this team will keep its $workerCount workers and $assignmentCount assignments, but detach their team links. Their records will remain in this project."
+                    }
+                    "worker" -> {
+                        val count = assignments.count { it.workerId == id }
+                        "Deleting this worker will also permanently delete $count assignment records belonging to this worker."
+                    }
+                    "assignment" -> "This permanently deletes the selected assignment record."
+                    else -> "This permanently deletes the selected " + label + ". Dependent records may also be removed by database relationships."
+                }
+                Text(warning + " The action and related changes will be recorded in this project's activity log.")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     when (kind) {
@@ -339,6 +369,9 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
                         "room" -> workspace.deleteRoom(id)
                         "fcu" -> workspace.deleteFcu(id)
                         "equipment" -> workspace.deleteServiceEquipment(id)
+                        "team" -> workspace.deleteTeam(id)
+                        "worker" -> workspace.deleteWorker(id)
+                        "assignment" -> workspace.deleteAssignment(id)
                     }
                     pendingDelete = null
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }

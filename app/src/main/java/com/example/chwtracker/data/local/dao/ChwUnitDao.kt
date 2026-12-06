@@ -307,6 +307,9 @@ interface PeopleDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAssignment(assignment: WorkerAssignmentEntity): Long
 
+    @Update
+    suspend fun updateAssignment(assignment: WorkerAssignmentEntity)
+
     @Query("DELETE FROM worker_assignments WHERE id = :id AND projectId = :projectId")
     suspend fun deleteAssignment(projectId: Long, id: Long): Int
 

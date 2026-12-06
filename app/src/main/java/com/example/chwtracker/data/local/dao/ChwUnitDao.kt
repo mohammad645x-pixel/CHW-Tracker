@@ -113,8 +113,8 @@ interface StructureDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFloors(items: List<FloorEntity>)
 
-    @Query("SELECT EXISTS(SELECT 1 FROM rooms WHERE id = :id AND projectId = :projectId)")
-    suspend fun ownsRoom(projectId: Long, id: Long): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM rooms WHERE id = :roomId AND projectId = :projectId AND unitId = :unitId)")
+    suspend fun ownsRoomForUnit(projectId: Long, roomId: Long, unitId: Long): Boolean
     @Query("SELECT EXISTS(SELECT 1 FROM unit_fcus WHERE id = :id AND projectId = :projectId)")
     suspend fun ownsUnitFcu(projectId: Long, id: Long): Boolean
     @Query("SELECT EXISTS(SELECT 1 FROM service_equipment WHERE id = :id AND projectId = :projectId)")

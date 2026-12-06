@@ -10,6 +10,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -33,7 +34,46 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          script: gradle --no-daemon connectedDebugAndroidTest
+          emulator-boot-timeout: 300
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -camera-back none
+          script: |
+            set -euo pipefail
+            adb start-server
+
+            # Fail with diagnostics instead of letting adb hang against a missing emulator.
+            for attempt in $(seq 1 90); do
+              if adb devices | grep -qE '^emulator-5554[[:space:]]+device$'; then
+                break
+              fi
+              sleep 2
+            done
+
+            if ! adb devices | grep -qE '^emulator-5554[[:space:]]+device$'; then
+              echo "ERROR: emulator-5554 did not reach adb state=device within 180 seconds."
+              adb devices -l || true
+              exit 1
+            fi
+
+            for attempt in $(seq 1 90); do
+              booted="$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+              if [ "$booted" = "1" ]; then
+                break
+              fi
+              sleep 2
+            done
+
+            if [ "$booted" != "1" ]; then
+              echo "ERROR: emulator-5554 connected but Android boot did not complete within 180 seconds."
+              adb -s emulator-5554 shell getprop || true
+              exit 1
+            fi
+
+            adb -s emulator-5554 shell settings put global window_animation_scale 0
+            adb -s emulator-5554 shell settings put global transition_animation_scale 0
+            adb -s emulator-5554 shell settings put global animator_duration_scale 0
+            adb devices -l
+            gradle --no-daemon connectedDebugAndroidTest
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4

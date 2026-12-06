@@ -79,6 +79,22 @@ class ProjectImportValidatorTest {
         assertFalse(ProjectImportValidator().validate(validDraft(equipmentZone = "Part 99")).isValid)
     }
 
+    @Test fun differentProjectsCanHaveDifferentTowerAndFloorCounts() {
+        val draft = validDraft().copy(
+            towers = listOf(TowerRow("T01", "Single Tower", 2)),
+            floors = listOf(
+                FloorRow("T01", -1, "Basement", 2),
+                FloorRow("T01", 0, "Ground Floor", 3),
+                FloorRow("T01", 1, "First Floor", 4)
+            ),
+            units = listOf(UnitRow("T01", 1, "V-01", "VILLA", 20)),
+            unitFcus = listOf(UnitFcuRow("T01", 1, "V-01", "LIVING", "Living", null, 21))
+        )
+        assertFalse(ProjectImportValidator().validate(draft).isValid)
+        val validFloors = draft.copy(floors = draft.floors.filterNot { it.floorNumber == 0 })
+        assertTrue(ProjectImportValidator().validate(validFloors).isValid)
+    }
+
     @Test fun fourServiceLevelsWithDifferentPartCountsAreAccepted() {
         assertTrue(ProjectImportValidator().validate(validDraft()).isValid)
     }

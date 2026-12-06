@@ -124,9 +124,11 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
         scope.launch {
             busy = true
             try {
+                val project = dao.getProjectById(id) ?: error("Selected project is unavailable")
                 val areas = siteRepository.getAreas(id)
                 val residential = areas.firstOrNull { it.type == AreaType.RESIDENTIAL }
                     ?: error("Residential Area was not found")
+                projectName = project.name
                 projectId = id
                 residentialAreaId = residential.id
                 towers = siteRepository.getAreaRoots(residential.id)
@@ -150,45 +152,17 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
         Text("Site & Unit Setup", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Create the confirmed tower/floor structure, then enter unit identifiers exactly as shown on the drawings.",
+            projectName.takeIf { it.isNotBlank() }?.let { "Project: $it" }
+                ?: "Select an imported project from Dashboard. Import new projects from PDF > Import & Export.",
             style = MaterialTheme.typography.bodyMedium
         )
-        OutlinedTextField(
-            value = projectName,
-            onValueChange = { projectName = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Project name") },
-            singleLine = true
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy && projectName.isNotBlank(), onClick = {
-                scope.launch {
-                    busy = true
-                    try {
-                        val id = siteRepository.createProject(projectName, System.currentTimeMillis())
-                        loadProject(id)
-                        message = "Project and site structure created."
-                    } catch (error: Throwable) {
-                        showError(error)
-                    } finally {
-                        busy = false
-                    }
+        if (projectId == null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("No project selected", style = MaterialTheme.typography.titleMedium)
+                    Text("Import a validated project workbook, then select that project from the Dashboard. This keeps every project's actual structure separate and avoids creating sample towers or floors.")
                 }
-            }) { Text("Create project") }
-            Button(enabled = !busy && projectName.isNotBlank(), onClick = {
-                scope.launch {
-                    busy = true
-                    try {
-                        val project = siteRepository.getProjectByName(projectName)
-                            ?: error("Project not found. Check the name or create it first.")
-                        loadProject(project.id)
-                    } catch (error: Throwable) {
-                        showError(error)
-                    } finally {
-                        busy = false
-                    }
-                }
-            }) { Text("Open project") }
+            }
         }
         if (message.isNotBlank()) {
             Text(message, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
@@ -197,7 +171,7 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Residential Area", style = MaterialTheme.typography.titleMedium)
-                    Text("6 towers · 13 floors per tower · actual unit counts entered manually")
+                    Text("${towers.size} towers · floor counts vary by tower · unit counts entered per floor")
                     towers.forEach { tower ->
                         Button(
                             modifier = Modifier.fillMaxWidth(),

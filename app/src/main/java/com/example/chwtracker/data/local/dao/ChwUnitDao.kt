@@ -88,6 +88,9 @@ interface StructureDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertUnitFcus(items: List<UnitFcuEntity>)
 
+    @Query("SELECT pipeScopeApproved FROM unit_fcus WHERE id = :fcuId AND projectId = :projectId LIMIT 1")
+    suspend fun isFcuPipeScopeApproved(projectId: Long, fcuId: Long): Boolean?
+
     @Query("UPDATE unit_fcus SET pipeScopeApproved = :approved WHERE id = :fcuId AND projectId = :projectId")
     suspend fun setFcuPipeScopeApproved(projectId: Long, fcuId: Long, approved: Boolean)
 
@@ -97,12 +100,18 @@ interface StructureDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertServiceEquipment(items: List<ServiceEquipmentEntity>)
 
+    @Query("SELECT pipeScopeApproved FROM service_equipment WHERE id = :equipmentId AND projectId = :projectId LIMIT 1")
+    suspend fun isEquipmentPipeScopeApproved(projectId: Long, equipmentId: Long): Boolean?
+
     @Query("UPDATE service_equipment SET pipeScopeApproved = :approved WHERE id = :equipmentId AND projectId = :projectId")
     suspend fun setEquipmentPipeScopeApproved(projectId: Long, equipmentId: Long, approved: Boolean)
 }
 
 @Dao
 interface WorkStageDao {
+    @Query("SELECT * FROM work_stages WHERE id = :stageId AND projectId = :projectId LIMIT 1")
+    suspend fun getStage(projectId: Long, stageId: Long): WorkStageEntity?
+
     @Query("SELECT * FROM work_stages WHERE projectId = :projectId ORDER BY targetCode ASC, stageOrder ASC")
     fun observeStagesByProject(projectId: Long): Flow<List<WorkStageEntity>>
 
@@ -150,7 +159,7 @@ interface WorkStageDao {
             updatedAtMillis = :nowMillis
         WHERE id = :stageId AND projectId = :projectId
     """)
-    suspend fun reopenStage(projectId: Long, stageId: Long, nowMillis: Long)
+    suspend fun reopenStage(projectId: Long, stageId: Long, nowMillis: Long): Int
 
     @Query("""
         UPDATE work_stages

@@ -7,9 +7,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import com.example.chwtracker.data.local.ChwAppDatabase
 import com.example.chwtracker.data.local.entity.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -168,5 +171,102 @@ class ProjectScopedRepositoriesTest {
             ))
         }
     }
+
+
+    @Test fun projectDeletionKeepsOldHistoryAndWritesDeleteEvent() = runBlocking {
+        val repository = ProjectRepository(db)
+        val before = db.activityLogDao().observeAllLogs(a).first()
+        assertEquals(1, before.size)
+
+        repository.delete(a, nowMillis = 500L)
+
+        assertFalse(db.projectDao().projectExists(a))
+        val after = db.activityLogDao().observeAllLogs(a).first()
+        assertEquals(2, after.size)
+        assertTrue(after.any { it.actionType == "PROJECT_CREATE" })
+        val deletion = after.single { it.actionType == "PROJECT_DELETE" }
+        assertEquals(a, deletion.projectId)
+        assertEquals(a, deletion.affectedEntityId)
+        assertEquals("A", deletion.affectedCode)
+    }
+
+    @Test fun projectDeleteRollsBackWhenAuditInsertFails() = runBlocking {
+        val repository = ProjectRepository(db)
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_project_delete_log BEFORE INSERT ON activity_logs " +
+                "WHEN NEW.actionType = 'PROJECT_DELETE' BEGIN SELECT RAISE(ABORT, 'forced audit failure'); END"
+        )
+
+        var failed = false
+        try {
+            repository.delete(a, nowMillis = 600L)
+        } catch (_: Exception) {
+            failed = true
+        }
+
+        assertTrue(failed)
+        assertTrue(db.projectDao().projectExists(a))
+        assertEquals(1, db.activityLogDao().observeAllLogs(a).first().size)
+    }
+
+    @Test fun structureDeleteWritesAuditEventAtomically() = runBlocking {
+        val level = structure.addServiceLevel(a, ServiceLevelEntity(projectId = a, levelCode = "GF", levelName = "Ground"))
+        val zone = structure.addServiceZone(a, ServiceZoneEntity(projectId = a, serviceLevelId = level, zoneCode = "GF-01"))
+        structure.deleteServiceZone(a, zone, nowMillis = 700L)
+        val log = db.activityLogDao().observeAllLogs(a).first().single { it.actionType == "STRUCTURE_DELETE" }
+        assertEquals("SERVICE_ZONE", log.affectedEntityType)
+        assertEquals(zone, log.affectedEntityId)
+        assertFalse(db.structureDao().ownsServiceZone(a, zone))
+    }
+
+    @Test fun deletingWorkerLogsAssignmentsBeforeCascade() = runBlocking {
+        val team = people.addTeam(a, TeamEntity(projectId = a, teamName = "Piping"))
+        val worker = people.addWorker(a, WorkerEntity(
+            projectId = a, teamId = team, workerCode = "W-01", fullName = "Worker One",
+            tradeRole = "Pipe Fitter", createdAtMillis = 10L
+        ))
+        val assignment = people.assignWorker(a, WorkerAssignmentEntity(
+            projectId = a, workerId = worker, teamId = team, workCategory = "SERVICE",
+            locationCode = "GF-ZONE-01", assignedDateCode = "2026-12-06", createdAtMillis = 20L
+        ))
+        people.deleteWorker(a, worker, nowMillis = 800L)
+        val logs = db.activityLogDao().observeAllLogs(a).first()
+        assertTrue(logs.any { it.actionType == "WORKER_ASSIGNMENT_DELETE" && it.affectedEntityId == assignment })
+        assertTrue(logs.any { it.actionType == "WORKER_DELETE" && it.affectedEntityId == worker })
+        assertFalse(people.ownsWorker(a, worker))
+    }
+
+    @Test fun ordinaryStageTransitionsAreValidatedAndAudited() = runBlocking {
+        val stage = WorkStageEntity(
+            projectId = a, workCategory = "SERVICE", targetType = "SERVICE_ZONE",
+            targetId = 404L, targetCode = "GF-ZONE-01", stageOrder = 1,
+            stageCode = "PIPE_SCOPE", stageTitle = "Pipe Scope", updatedAtMillis = 1L
+        )
+        db.workStageDao().insertStages(listOf(stage))
+        val stageId = db.workStageDao().observeStagesByProject(a).first().single().id
+        val repository = WorkStageRepository(db)
+
+        repository.transitionStage(a, stageId, "READY", 900L)
+        repository.transitionStage(a, stageId, "IN_PROGRESS", 1_000L)
+        repository.transitionStage(a, stageId, "ON_HOLD", 1_100L)
+        repository.transitionStage(a, stageId, "IN_PROGRESS", 1_200L)
+        repository.transitionStage(a, stageId, "COMPLETED", 1_300L)
+
+        val saved = db.workStageDao().getStage(a, stageId)
+        assertEquals("COMPLETED", saved?.workStatus)
+        assertEquals(1_000L, saved?.startedAtMillis)
+        assertEquals(1_300L, saved?.completedAtMillis)
+        val actions = db.activityLogDao().observeAllLogs(a).first().map { it.actionType }
+        assertTrue(actions.containsAll(listOf("STAGE_READY", "STAGE_START", "STAGE_HOLD", "STAGE_RESUME", "STAGE_COMPLETE")))
+
+        var rejected = false
+        try {
+            repository.transitionStage(a, stageId, "READY", 1_400L)
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+    }
+
 
 }

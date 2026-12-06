@@ -18,7 +18,7 @@ class StructureRepository(private val database: ChwAppDatabase) {
     fun observeServiceEquipment(projectId: Long) = dao.observeServiceEquipment(projectId)
 
     private suspend fun requireProject(projectId: Long) {
-        require(projectId > 0L && dao.projectExists(projectId)) { "Project not found" }
+        require(projectId > 0L && database.projectDao().projectExists(projectId)) { "Project not found" }
     }
 
     suspend fun addServiceLevel(projectId: Long, item: ServiceLevelEntity): Long = database.withTransaction {

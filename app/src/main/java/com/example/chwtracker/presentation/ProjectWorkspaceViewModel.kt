@@ -172,6 +172,28 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
             createdAtMillis = System.currentTimeMillis()))
     }
 
+    fun updateProject(project: ProjectEntity) = mutate { id -> projects.update(id, project) }
+
+    fun deleteSelectedProject() {
+        val id = _selectedProjectId.value ?: return
+        viewModelScope.launch {
+            runCatching { projects.delete(id) }
+                .onSuccess { selectProject(null); _error.value = null }
+                .onFailure { _error.value = it.message ?: "Could not delete project" }
+        }
+    }
+
+    fun updateServiceLevel(item: ServiceLevelEntity) = mutate { id -> structure.updateServiceLevel(id, item) }
+    fun updateServiceZone(item: ServiceZoneEntity) = mutate { id -> structure.updateServiceZone(id, item) }
+    fun updateTower(item: TowerEntity) = mutate { id -> structure.updateTower(id, item) }
+    fun updateFloor(item: FloorEntity) = mutate { id -> structure.updateFloor(id, item) }
+    fun updateUnit(item: UnitEntity) = mutate { id -> structure.updateUnit(id, item) }
+    fun updateRoom(item: RoomEntity) = mutate { id -> structure.updateRoom(id, item) }
+    fun updateFcu(item: UnitFcuEntity) = mutate { id -> structure.updateUnitFcu(id, item) }
+    fun updateServiceEquipment(item: ServiceEquipmentEntity) = mutate { id -> structure.updateServiceEquipment(id, item) }
+    fun updateTeam(item: TeamEntity) = mutate { id -> people.updateTeam(id, item) }
+    fun updateWorker(item: WorkerEntity) = mutate { id -> people.updateWorker(id, item) }
+
     fun dismissError() { _error.value = null }
 
     override fun onCleared() {

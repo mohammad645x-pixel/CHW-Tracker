@@ -1267,8 +1267,8 @@ abstract class ChwDao {
     @Update
     protected abstract suspend fun updateDailyPlanInternal(plan: DailyPlanEntity)
 
-    @Query("SELECT * FROM daily_plans WHERE planDate = :planDate AND kind = :kind LIMIT 1")
-    abstract suspend fun getDailyPlan(planDate: String, kind: PlanKind): DailyPlanEntity?
+    @Query("SELECT * FROM daily_plans WHERE projectId = :projectId AND planDate = :planDate AND kind = :kind LIMIT 1")
+    abstract suspend fun getDailyPlan(projectId: Long, planDate: String, kind: PlanKind): DailyPlanEntity?
 
     @Query("SELECT * FROM daily_plans WHERE id = :planId LIMIT 1")
     protected abstract suspend fun getDailyPlanById(planId: Long): DailyPlanEntity?
@@ -1293,6 +1293,7 @@ abstract class ChwDao {
 
     @Transaction
     open suspend fun saveDailyPlanSnapshot(
+        projectId: Long,
         planDate: String,
         kind: PlanKind,
         assignments: List<PlannedAssignmentDraft>,
@@ -1331,7 +1332,7 @@ abstract class ChwDao {
                 val worker = checkNotNull(getWorkerById(position.workerId)) { "A planned worker no longer exists" }
                 check(worker.archivedAt == null) { "Archived workers cannot be included in a plan" }
                 if (kind == PlanKind.ACTUAL) {
-                    val attendance = checkNotNull(getAttendance(worker.id, planDate)) {
+                    val attendance = checkNotNull(getAttendanceForProject(worker.id, planDate, projectId)) {
                         "Record attendance for every worker before saving the actual plan"
                     }
                     if (position.isVacantPosition) {
@@ -1345,9 +1346,9 @@ abstract class ChwDao {
             }
         }
 
-        val existing = getDailyPlan(planDate, kind)
+        val existing = getDailyPlan(projectId, planDate, kind)
         val planId = if (existing == null) {
-            insertDailyPlanInternal(DailyPlanEntity(planDate = planDate, kind = kind, createdAt = createdAt))
+            insertDailyPlanInternal(DailyPlanEntity(planDate = planDate, kind = kind, createdAt = createdAt, projectId = projectId))
         } else {
             check(existing.finalizedAt == null) { "This plan has been finalized and is read-only" }
             check(getPlannedAssignments(existing.id).none { it.workGroupId != null }) {
@@ -1419,10 +1420,10 @@ abstract class ChwDao {
     }
 
     @Transaction
-    open suspend fun finalizeDailyPlan(planDate: String, kind: PlanKind, finalizedAt: Long) {
+    open suspend fun finalizeDailyPlan(projectId: Long, planDate: String, kind: PlanKind, finalizedAt: Long) {
         com.example.chwtracker.domain.WorkforceRules.validateAttendanceDate(planDate)
         com.example.chwtracker.domain.WorkforceRules.validateTimestamp(finalizedAt)
-        val plan = checkNotNull(getDailyPlan(planDate, kind)) { "No plan exists for this date" }
+        val plan = checkNotNull(getDailyPlan(projectId, planDate, kind)) { "No plan exists for this date in the selected project" }
         check(plan.finalizedAt == null) { "This plan is already finalized" }
         check(finalizedAt >= plan.createdAt) { "Finalization time cannot precede plan creation" }
         updateDailyPlanInternal(plan.copy(finalizedAt = finalizedAt))
@@ -1852,7 +1853,8 @@ abstract class ChwDao {
             val latest = getLatestAssignment(id)
             com.example.chwtracker.domain.AssignmentTimelineRules.requireValidNewStart(startedAt, latest?.endedAt)
         }
-        val groupId = insertWorkGroupInternal(WorkGroupEntity(name = cleanName, createdAt = startedAt))
+        val projectId = getProjectIdForLocation(locationId)
+        val groupId = insertWorkGroupInternal(WorkGroupEntity(name = cleanName, createdAt = startedAt, projectId = projectId))
         workerIds.forEach { id ->
             insertWorkGroupMemberInternal(WorkGroupMemberEntity(workGroupId = groupId, workerId = id, startedAt = startedAt))
             insertAssignmentInternal(WorkerAssignmentEntity(

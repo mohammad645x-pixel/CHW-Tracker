@@ -33,6 +33,7 @@ class ProjectWorkbookExporter(private val dao: ChwDao) {
         val equipment = mutableListOf(listOf("EquipmentName", "EquipmentType", "ServiceLevelCode", "ZoneCode", "Description"))
         val progress = mutableListOf(listOf("LocationType", "LocationCode", "LocationName", "WorkType", "Scope", "Stage", "Status", "StartedAt", "CompletedAt", "LastUpdatedAt"))
         val handovers = mutableListOf(listOf("HandoverID", "Location", "Scope", "HandoverType", "Status", "SubmittedAt", "DecidedAt", "Notes"))
+        val activity = mutableListOf(listOf("EventType", "OccurredAt", "RelatedType", "RelatedID", "LocationID", "WorkerID", "TeamID", "BeforeJSON", "AfterJSON", "Note"))
 
         val allLocations = mutableListOf<LocationEntity>()
         suspend fun collect(parent: LocationEntity) {
@@ -89,6 +90,14 @@ class ProjectWorkbookExporter(private val dao: ChwDao) {
                 formatTimestamp(row.submittedAt), row.decidedAt?.let(::formatTimestamp), row.notes.orEmpty()
             )
         }
+        dao.getRecentActivityEventsForProject(projectId, Int.MAX_VALUE).forEach { event ->
+            activity += listOf(
+                event.eventType, formatTimestamp(event.occurredAt), event.relatedType.orEmpty(),
+                event.relatedId?.toString().orEmpty(), event.locationId?.toString().orEmpty(),
+                event.workerId?.toString().orEmpty(), event.teamId?.toString().orEmpty(),
+                event.beforeJson.orEmpty(), event.afterJson.orEmpty(), event.note.orEmpty()
+            )
+        }
 
         val sheets = listOf(
             Sheet("Instructions", listOf(
@@ -107,6 +116,7 @@ class ProjectWorkbookExporter(private val dao: ChwDao) {
             Sheet("ServiceEquipment", equipment),
             Sheet("WorkProgress", progress),
             Sheet("ConsultantHandovers", handovers)
+            Sheet("ActivityLog", activity)
         )
         writeWorkbook(sheets, output)
     }

@@ -30,6 +30,9 @@ interface ProjectDao {
     @Query("SELECT * FROM projects WHERE id = :projectId LIMIT 1")
     fun observeProjectById(projectId: Long): Flow<ProjectEntity?>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM projects WHERE id = :projectId)")
+    suspend fun projectExists(projectId: Long): Boolean
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertProject(project: ProjectEntity): Long
 
@@ -42,6 +45,26 @@ interface ProjectDao {
 
 @Dao
 interface StructureDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM service_levels WHERE id = :id AND projectId = :projectId)")
+    suspend fun ownsServiceLevel(projectId: Long, id: Long): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM service_zones WHERE id = :id AND projectId = :projectId)")
+    suspend fun ownsServiceZone(projectId: Long, id: Long): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM towers WHERE id = :id AND projectId = :projectId)")
+    suspend fun ownsTower(projectId: Long, id: Long): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM floors WHERE id = :id AND projectId = :projectId)")
+    suspend fun ownsFloor(projectId: Long, id: Long): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM units WHERE id = :id AND projectId = :projectId)")
+    suspend fun ownsUnit(projectId: Long, id: Long): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertServiceLevel(item: ServiceLevelEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertServiceZone(item: ServiceZoneEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertTower(item: TowerEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertFloor(item: FloorEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertUnit(item: UnitEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertRoom(item: RoomEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertUnitFcu(item: UnitFcuEntity): Long
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertServiceEquipment(item: ServiceEquipmentEntity): Long
+
     // Service Levels & Zones
     @Query("SELECT * FROM service_levels WHERE projectId = :projectId ORDER BY sortOrder ASC, id ASC")
     fun observeServiceLevels(projectId: Long): Flow<List<ServiceLevelEntity>>
@@ -67,6 +90,13 @@ interface StructureDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFloors(items: List<FloorEntity>)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM rooms WHERE id = :id AND projectId = :projectId)")
+    suspend fun ownsRoom(projectId: Long, id: Long): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM unit_fcus WHERE id = :id AND projectId = :projectId)")
+    suspend fun ownsUnitFcu(projectId: Long, id: Long): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM service_equipment WHERE id = :id AND projectId = :projectId)")
+    suspend fun ownsServiceEquipment(projectId: Long, id: Long): Boolean
 
     // Units & Rooms
     @Query("SELECT * FROM units WHERE projectId = :projectId ORDER BY unitCode ASC")
@@ -178,11 +208,18 @@ interface WorkStageDao {
 
 @Dao
 interface PeopleDao {
+    @Query("SELECT EXISTS(SELECT 1 FROM teams WHERE id = :id AND projectId = :projectId)")
+    suspend fun ownsTeam(projectId: Long, id: Long): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM workers WHERE id = :id AND projectId = :projectId)")
+    suspend fun ownsWorker(projectId: Long, id: Long): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM work_stages WHERE id = :id AND projectId = :projectId)")
+    suspend fun ownsWorkStage(projectId: Long, id: Long): Boolean
     @Query("SELECT * FROM teams WHERE projectId = :projectId ORDER BY teamName ASC")
     fun observeTeams(projectId: Long): Flow<List<TeamEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTeam(team: TeamEntity): Long
+    @Update suspend fun updateTeam(team: TeamEntity)
 
     @Query("SELECT * FROM workers WHERE projectId = :projectId ORDER BY fullName ASC")
     fun observeWorkers(projectId: Long): Flow<List<WorkerEntity>>

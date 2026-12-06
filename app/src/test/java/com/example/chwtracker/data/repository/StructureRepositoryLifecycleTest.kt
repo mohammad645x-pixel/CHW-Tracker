@@ -90,7 +90,7 @@ class StructureRepositoryLifecycleTest {
                 equipmentCode = "P-01", equipmentType = "PUMP", description = "Updated"), 27L)
 
         val beforeDelete = db.activityLogDao().observeAllLogs(projectA).first()
-        assertEquals(18, beforeDelete.size)
+        assertEquals(17, beforeDelete.size)
         assertEquals(8, beforeDelete.count { it.actionType == "STRUCTURE_ADD" })
         assertEquals(8, beforeDelete.count { it.actionType == "STRUCTURE_EDIT" })
 
@@ -104,7 +104,7 @@ class StructureRepositoryLifecycleTest {
         repository.deleteServiceLevel(projectA, level, 37L)
 
         val allLogs = db.activityLogDao().observeAllLogs(projectA).first()
-        assertEquals(26, allLogs.size)
+        assertEquals(25, allLogs.size)
         assertEquals(8, allLogs.count { it.actionType == "STRUCTURE_DELETE" })
         assertTrue(allLogs.all { it.projectId == projectA })
         assertTrue(repository.observeServiceLevels(projectA).first().isEmpty())

@@ -31,7 +31,7 @@ class ProjectWorkbookExporter(private val dao: ChwDao) {
         val units = mutableListOf(listOf("TowerCode", "FloorNumber", "UnitCode", "UnitType"))
         val fcus = mutableListOf(listOf("TowerCode", "FloorNumber", "UnitCode", "RoomKey", "RoomName", "FcuLabel"))
         val equipment = mutableListOf(listOf("EquipmentName", "EquipmentType", "ServiceLevelCode", "ZoneCode", "Description"))
-        val progress = mutableListOf(listOf("LocationType", "LocationCode", "LocationName", "WorkType", "Scope", "Stage", "Status", "StartedAt", "CompletedAt", "LastUpdatedAt"))
+        val progress = mutableListOf(listOf("LocationType", "LocationCode", "LocationName", "WorkType", "Scope", "Stage", "Status", "ScopeProgressPercent", "StartedAt", "CompletedAt", "LastUpdatedAt"))
         val handovers = mutableListOf(listOf("HandoverID", "Location", "Scope", "HandoverType", "Status", "SubmittedAt", "DecidedAt", "Notes"))
         val activity = mutableListOf(listOf("EventType", "OccurredAt", "RelatedType", "RelatedID", "LocationID", "WorkerID", "TeamID", "BeforeJSON", "AfterJSON", "Note"))
 
@@ -74,10 +74,13 @@ class ProjectWorkbookExporter(private val dao: ChwDao) {
 
         allLocations.forEach { location ->
             dao.getWorkItemsForLocation(location.id).forEach { item ->
-                dao.getWorkStages(item.id).forEach { stage ->
+                val stages = dao.getWorkStages(item.id)
+                val completedPercent = if (stages.isEmpty()) 0 else
+                    (stages.count { it.status.name == "COMPLETED" } * 100) / stages.size
+                stages.forEach { stage ->
                     progress += listOf(
                         location.type.name, location.code, location.displayName, item.workType.name,
-                        item.scopeKey, stage.stageKey, stage.status.name,
+                        item.scopeKey, stage.stageKey, stage.status.name, completedPercent.toString(),
                         stage.startedAt?.let(::formatTimestamp), stage.completedAt?.let(::formatTimestamp),
                         formatTimestamp(stage.updatedAt)
                     )
@@ -99,6 +102,15 @@ class ProjectWorkbookExporter(private val dao: ChwDao) {
             )
         }
 
+        val stageRows = progress.drop(1)
+        val completedStages = stageRows.count { it.getOrNull(6) == "COMPLETED" }
+        val inProgressStages = stageRows.count { it.getOrNull(6) == "IN_PROGRESS" }
+        val onHoldStages = stageRows.count { it.getOrNull(6) == "ON_HOLD" }
+        val notReadyStages = stageRows.count { it.getOrNull(6) == "NOT_READY" }
+        val readyStages = stageRows.count { it.getOrNull(6) == "READY" }
+        val totalStages = stageRows.size
+        val overallPercent = if (totalStages == 0) 0 else completedStages * 100 / totalStages
+
         val sheets = listOf(
             Sheet("Instructions", listOf(
                 listOf("Key", "Value"),
@@ -114,8 +126,18 @@ class ProjectWorkbookExporter(private val dao: ChwDao) {
             Sheet("Units", units),
             Sheet("UnitFCUs", fcus),
             Sheet("ServiceEquipment", equipment),
+            Sheet("ProjectProgressSummary", listOf(
+                listOf("Metric", "Value"),
+                listOf("TotalStages", totalStages.toString()),
+                listOf("CompletedStages", completedStages.toString()),
+                listOf("InProgressStages", inProgressStages.toString()),
+                listOf("OnHoldStages", onHoldStages.toString()),
+                listOf("ReadyStages", readyStages.toString()),
+                listOf("NotReadyStages", notReadyStages.toString()),
+                listOf("OverallCompletionPercent", overallPercent.toString())
+            )),
             Sheet("WorkProgress", progress),
-            Sheet("ConsultantHandovers", handovers)
+            Sheet("ConsultantHandovers", handovers),
             Sheet("ActivityLog", activity)
         )
         writeWorkbook(sheets, output)

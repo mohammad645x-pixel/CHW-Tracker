@@ -2,6 +2,7 @@ package com.example.chwtracker.ui
 
 import com.example.chwtracker.ProjectImportPreviewPanel
 import com.example.chwtracker.data.importing.ProjectWorkbookExporter
+import com.example.chwtracker.data.importing.ProjectExportMode
 
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -74,6 +75,7 @@ fun ReportsScreen(dao: ChwDao, projectId: Long?) {
     var teamFilter by remember { mutableStateOf("") }
     var locationFilter by remember { mutableStateOf("") }
     var pendingKind by remember { mutableStateOf<ReportKind?>(null) }
+    var pendingExcelMode by remember { mutableStateOf(ProjectExportMode.SIMPLE) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
 
@@ -89,7 +91,7 @@ fun ReportsScreen(dao: ChwDao, projectId: Long?) {
                 try {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri, "w")?.use { output ->
-                            ProjectWorkbookExporter(dao).write(projectId, output)
+                            ProjectWorkbookExporter(dao).write(projectId, output, pendingExcelMode)
                         } ?: error("Unable to open the selected Excel file.")
                     }
                     status = "Project data and work progress exported successfully."
@@ -139,16 +141,41 @@ fun ReportsScreen(dao: ChwDao, projectId: Long?) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        Text("Project Data Export", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "Export the selected project's site structure, units, FCU setup, current work-stage statuses, start/completion dates, and consultant handover history into one Excel workbook.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Button(
-            enabled = !busy,
-            onClick = { createExcel.launch("${projectId}_Project_Data_and_Progress.xlsx") }
-        ) { Text(if (busy) "Exporting Excel…" else "Export Project Data + Progress to Excel") }
+        Text("Excel Export", style = MaterialTheme.typography.headlineSmall)
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Simple Excel — Daily Tracking", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Four clear sheets: project summary, work progress, equipment & units, and consultant handover. Recommended for everyday use.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        pendingExcelMode = ProjectExportMode.SIMPLE
+                        createExcel.launch("${projectId}_Simple_Progress_Report.xlsx")
+                    }
+                ) { Text(if (busy && pendingExcelMode == ProjectExportMode.SIMPLE) "Exporting…" else "Export Simple Excel") }
+            }
+        }
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Full Excel — Backup & Re-import", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "All detailed project structure sheets, work progress, consultant handovers, and the technical activity log. Keep this version for backup or data migration.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    enabled = !busy,
+                    onClick = {
+                        pendingExcelMode = ProjectExportMode.FULL
+                        createExcel.launch("${projectId}_Full_Project_Backup.xlsx")
+                    }
+                ) { Text(if (busy && pendingExcelMode == ProjectExportMode.FULL) "Exporting…" else "Export Full Excel Backup") }
+            }
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {

@@ -262,7 +262,7 @@ private suspend fun buildReportLines(
             }
         }
         ReportKind.WORKER -> {
-            val workers = dao.getAllWorkersForReport()
+            val workers = dao.getAllWorkersForProjectReport(projectId)
             val teams = dao.getTeamMovementHistoryForProject(projectId, Int.MAX_VALUE)
                 .filter { overlapsRange(it.startedAt, it.endedAt) }
                 .filter { matches(it.teamName, teamFilter) }

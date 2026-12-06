@@ -81,7 +81,7 @@ class XlsxProjectWorkbookReader(
                 text(it, "Units", "TowerCode"),
                 integer(it, "Units", "FloorNumber"),
                 text(it, "Units", "UnitCode"),
-                enumValue<ImportedUnitType>(text(it, "Units", "UnitType"), "Units", "UnitType", it.number),
+                text(it, "Units", "UnitType").trim(),
                 it.number
             )
         }

@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [26, 30, 35])
 class XlsxProjectWorkbookReaderTest {
     @Test
     fun readsWorkbookAndPreservesTextUnitIdentifiers() {

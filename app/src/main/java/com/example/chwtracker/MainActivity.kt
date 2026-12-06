@@ -129,7 +129,7 @@ private fun ChwTrackerApp() {
                         1 -> UnitsScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
                         2 -> ServiceAreaScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
                         3 -> WorkforceScreen(selectedProjectId)
-                        5 -> ReportsScreen(dao)
+                        5 -> ReportsScreen(dao, selectedProjectId)
                         else -> ModulePlaceholder(destinations[selectedTab])
                     }
                 }

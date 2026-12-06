@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.example.chwtracker.data.local.ChwAppDatabase
+import com.example.chwtracker.data.local.entity.*
 import com.example.chwtracker.presentation.ProjectWorkspaceViewModel
 
 class MainActivity : ComponentActivity() {
@@ -50,6 +51,10 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showProjectPicker by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
+    var editKind by remember { mutableStateOf<String?>(null) }
+    var editId by remember { mutableLongStateOf(0L) }
+    var editValues by remember { mutableStateOf(emptyList<String>()) }
+    var pendingDelete by remember { mutableStateOf<Pair<String, Long>?>(null) }
     val projects by workspace.projectList.collectAsState()
     val selectedId by workspace.selectedProjectId.collectAsState()
     val levels by workspace.serviceLevels.collectAsState()
@@ -221,30 +226,48 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
                         if (levels.isEmpty()) item {
                             EmptyStateCard("No service levels", "Add this project's own levels. No fixed count is assumed.")
                         }
-                        items(levels, key = { "level-" + it.id }) {
-                            DataCard(it.levelCode, it.levelName, "Sort order " + it.sortOrder)
+                        items(levels, key = { "level-" + it.id }) { item ->
+                            DataCard(item.levelCode, item.levelName, "Sort order " + item.sortOrder,
+                                onEdit = { editKind = "level"; editId = item.id; editValues = listOf(item.levelCode, item.levelName) },
+                                onDelete = { pendingDelete = "level" to item.id })
                         }
                         item { SectionHeader("Service zones (" + zones.size + ")") }
-                        items(zones, key = { "zone-" + it.id }) {
-                            DataCard(it.zoneCode, it.zoneName, "Service level ID " + it.serviceLevelId)
+                        items(zones, key = { "zone-" + it.id }) { item ->
+                            DataCard(item.zoneCode, item.zoneName, "Service level ID " + item.serviceLevelId,
+                                onEdit = { editKind = "zone"; editId = item.id; editValues = listOf(item.zoneCode, item.zoneName) },
+                                onDelete = { pendingDelete = "zone" to item.id })
                         }
                         item { SectionHeader("Residential structure") }
-                        items(towers, key = { "tower-" + it.id }) { DataCard(it.towerCode, it.towerName, "Tower") }
-                        items(floors, key = { "floor-" + it.id }) {
-                            DataCard(it.floorCode, it.floorName, "Tower ID " + it.towerId)
+                        items(towers, key = { "tower-" + it.id }) { item ->
+                            DataCard(item.towerCode, item.towerName, "Tower",
+                                onEdit = { editKind = "tower"; editId = item.id; editValues = listOf(item.towerCode, item.towerName) },
+                                onDelete = { pendingDelete = "tower" to item.id })
                         }
-                        items(units, key = { "unit-" + it.id }) {
-                            DataCard(it.unitCode, it.unitType, "Floor ID " + it.floorId)
+                        items(floors, key = { "floor-" + it.id }) { item ->
+                            DataCard(item.floorCode, item.floorName, "Tower ID " + item.towerId,
+                                onEdit = { editKind = "floor"; editId = item.id; editValues = listOf(item.floorCode, item.floorName) },
+                                onDelete = { pendingDelete = "floor" to item.id })
                         }
-                        items(rooms, key = { "room-" + it.id }) {
-                            DataCard(it.roomCode.ifBlank { it.roomName }, it.roomName, "Unit ID " + it.unitId)
+                        items(units, key = { "unit-" + it.id }) { item ->
+                            DataCard(item.unitCode, item.unitType, "Floor ID " + item.floorId,
+                                onEdit = { editKind = "unit"; editId = item.id; editValues = listOf(item.unitCode, item.unitType) },
+                                onDelete = { pendingDelete = "unit" to item.id })
+                        }
+                        items(rooms, key = { "room-" + it.id }) { item ->
+                            DataCard(item.roomCode.ifBlank { item.roomName }, item.roomName, "Unit ID " + item.unitId,
+                                onEdit = { editKind = "room"; editId = item.id; editValues = listOf(item.roomCode, item.roomName) },
+                                onDelete = { pendingDelete = "room" to item.id })
                         }
                         item { SectionHeader("Equipment") }
-                        items(fcus, key = { "fcu-" + it.id }) {
-                            DataCard(it.fcuCode, it.fcuModel.ifBlank { "FCU" }, "Unit ID " + it.unitId)
+                        items(fcus, key = { "fcu-" + it.id }) { item ->
+                            DataCard(item.fcuCode, item.fcuModel.ifBlank { "FCU" }, "Unit ID " + item.unitId,
+                                onEdit = { editKind = "fcu"; editId = item.id; editValues = listOf(item.fcuCode, item.fcuModel) },
+                                onDelete = { pendingDelete = "fcu" to item.id })
                         }
-                        items(equipment, key = { "equipment-" + it.id }) {
-                            DataCard(it.equipmentCode, it.equipmentType, "Zone ID " + it.serviceZoneId)
+                        items(equipment, key = { "equipment-" + it.id }) { item ->
+                            DataCard(item.equipmentCode, item.equipmentType, "Zone ID " + item.serviceZoneId,
+                                onEdit = { editKind = "equipment"; editId = item.id; editValues = listOf(item.equipmentCode, item.equipmentType, item.description) },
+                                onDelete = { pendingDelete = "equipment" to item.id })
                         }
                     }
                     else -> {
@@ -257,6 +280,71 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
                 }
             }
         }
+    }
+
+    if (editKind != null) {
+        val kind = editKind!!
+        val editFields = when (kind) {
+            "level" -> listOf("Level code", "Level name")
+            "zone" -> listOf("Zone code", "Zone name")
+            "tower" -> listOf("Tower code", "Tower name")
+            "floor" -> listOf("Floor code", "Floor name")
+            "unit" -> listOf("Unit code", "Unit type")
+            "room" -> listOf("Room code (optional)", "Room name")
+            "fcu" -> listOf("FCU code", "FCU model")
+            else -> listOf("Equipment code", "Equipment type", "Description")
+        }
+        EntryDialog(
+            title = "Edit " + kind, fields = editFields, initialValues = editValues,
+            onDismiss = { editKind = null },
+            onSubmit = { values ->
+                when (kind) {
+                    "level" -> levels.firstOrNull { it.id == editId }?.let { workspace.updateServiceLevel(it.copy(levelCode = values[0], levelName = values[1])) }
+                    "zone" -> zones.firstOrNull { it.id == editId }?.let { workspace.updateServiceZone(it.copy(zoneCode = values[0], zoneName = values[1])) }
+                    "tower" -> towers.firstOrNull { it.id == editId }?.let { workspace.updateTower(it.copy(towerCode = values[0], towerName = values[1])) }
+                    "floor" -> floors.firstOrNull { it.id == editId }?.let { workspace.updateFloor(it.copy(floorCode = values[0], floorName = values[1])) }
+                    "unit" -> units.firstOrNull { it.id == editId }?.let { workspace.updateUnit(it.copy(unitCode = values[0], unitType = values[1])) }
+                    "room" -> rooms.firstOrNull { it.id == editId }?.let { workspace.updateRoom(it.copy(roomCode = values[0], roomName = values[1])) }
+                    "fcu" -> fcus.firstOrNull { it.id == editId }?.let { workspace.updateFcu(it.copy(fcuCode = values[0], fcuModel = values[1])) }
+                    "equipment" -> equipment.firstOrNull { it.id == editId }?.let { workspace.updateServiceEquipment(it.copy(equipmentCode = values[0], equipmentType = values[1], description = values[2])) }
+                }
+                editKind = null
+            }
+        )
+    }
+
+    pendingDelete?.let { (kind, id) ->
+        val label = when (kind) {
+            "level" -> "service level"
+            "zone" -> "service zone"
+            "tower" -> "tower"
+            "floor" -> "floor"
+            "unit" -> "unit"
+            "room" -> "room"
+            "fcu" -> "FCU"
+            else -> "service equipment"
+        }
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete " + label + "?") },
+            text = { Text("This permanently deletes the selected " + label + ". Dependent records may also be removed by database relationships. The action will be recorded in this project's activity log.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    when (kind) {
+                        "level" -> workspace.deleteServiceLevel(id)
+                        "zone" -> workspace.deleteServiceZone(id)
+                        "tower" -> workspace.deleteTower(id)
+                        "floor" -> workspace.deleteFloor(id)
+                        "unit" -> workspace.deleteUnit(id)
+                        "room" -> workspace.deleteRoom(id)
+                        "fcu" -> workspace.deleteFcu(id)
+                        "equipment" -> workspace.deleteServiceEquipment(id)
+                    }
+                    pendingDelete = null
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+        )
     }
 
     if (showProjectPicker) {
@@ -367,9 +455,12 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
 
 @Composable
 private fun EntryDialog(
-    title: String, fields: List<String>, onDismiss: () -> Unit, onSubmit: (List<String>) -> Unit
+    title: String, fields: List<String>, initialValues: List<String> = emptyList(),
+    onDismiss: () -> Unit, onSubmit: (List<String>) -> Unit
 ) {
-    val values = remember(fields) { fields.map { mutableStateOf("") } }
+    val values = remember(fields, initialValues) {
+        fields.mapIndexed { index, _ -> mutableStateOf(initialValues.getOrNull(index).orEmpty()) }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -483,13 +574,31 @@ private fun InfoCard(title: String, count: Int, detail: String) {
 }
 
 @Composable
-private fun DataCard(title: String, subtitle: String, detail: String) {
+private fun DataCard(
+    title: String, subtitle: String, detail: String,
+    onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null
+) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium)
             Text(detail, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (onEdit != null || onDelete != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    if (onEdit != null) TextButton(onClick = onEdit) {
+                        Icon(Icons.Default.Edit, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Edit")
+                    }
+                    if (onDelete != null) TextButton(onClick = onDelete) {
+                        Icon(Icons.Default.Delete, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
         }
     }
 }

@@ -41,6 +41,22 @@ class UnitConfigurationRepository(
         )
     }
 
+    suspend fun createUnit(
+        locationId: Long,
+        unitType: String,
+        roomNames: List<String>,
+        createdAt: Long
+    ): Long {
+        require(locationId > 0) { "A valid target location is required" }
+        require(createdAt >= 0) { "Creation time cannot be negative" }
+        val normalizedType = unitType.trim()
+        require(normalizedType.isNotEmpty()) { "Unit type cannot be blank" }
+        val rooms = UnitRoomRules.buildCustomRooms(roomNames).map { draft ->
+            UnitRoomInput(draft.roomKey, draft.displayName, draft.isCustomName)
+        }
+        return dao.createUnitConfiguration(locationId, normalizedType, rooms, createdAt)
+    }
+
     /**
      * Copies room/FCU setup into a separate unit. The DAO deliberately does not
      * copy worker assignments, work stages, attendance or consultant handovers.

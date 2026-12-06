@@ -457,6 +457,10 @@ private fun WorkStageRow(
                         Text("Complete")
                     }
                 }
+            } else {
+                Button(enabled = !busy, onClick = { onStatus(ExecutionStatus.IN_PROGRESS) }) {
+                    Text("Reopen")
+                }
             }
             stage.completedAt?.let { Text("Completed at: $it", style = MaterialTheme.typography.labelSmall) }
         }

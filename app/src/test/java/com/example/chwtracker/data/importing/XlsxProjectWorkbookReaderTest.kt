@@ -19,6 +19,7 @@ class XlsxProjectWorkbookReaderTest {
         val draft = XlsxProjectWorkbookReader().read(ByteArrayInputStream(workbook()))
         assertEquals("PRJ-01", draft.projectCode)
         assertEquals("0102", draft.units.single().unitCode)
+        assertEquals("APARTMENT", draft.units.single().unitType)
         assertEquals("FreshAir-Service-Part07", draft.serviceEquipment.single().equipmentName)
         assertEquals(1, draft.templateVersion)
     }

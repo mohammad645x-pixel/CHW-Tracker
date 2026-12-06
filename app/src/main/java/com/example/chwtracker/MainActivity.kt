@@ -105,7 +105,17 @@ private fun ChwTrackerApp() {
                     destinations.forEachIndexed { index, destination ->
                         NavigationBarItem(
                             selected = selectedTab == index,
-                            onClick = { if (index == 1 && selectedTab == 1) workArea = "overview"; selectedTab = index },
+                            onClick = {
+                                if (index == 1 && selectedTab == 1) {
+                                    workArea = "overview"
+                                    pendingLocationId = null
+                                }
+                                if (index == 3) {
+                                    pendingLocationId = null
+                                    unitsArea = "residential"
+                                }
+                                selectedTab = index
+                            },
                             icon = { Icon(destination.icon, contentDescription = destination.title) },
                             label = { Text(destination.title) }
                         )
@@ -169,14 +179,14 @@ private fun ChwTrackerApp() {
                                 dao = dao,
                                 projectId = selectedProjectId,
                                 locationId = pendingLocationId,
-                                onBack = { workArea = workDetailReturnArea },
+                                onBack = { pendingLocationId = null; workArea = workDetailReturnArea },
                                 onOpenUnits = { locationId ->
                                     pendingLocationId = locationId
                                     selectedTab = 3
                                     unitsArea = "residential"
                                     workArea = "overview"
                                 },
-                                onOpenPeople = { selectedTab = 2 }
+                                onOpenPeople = { pendingLocationId = null; selectedTab = 2 }
                             )
                             else -> WorkHubScreen(
                                 dao = dao,

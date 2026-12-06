@@ -63,3 +63,5 @@ jobs:
           name: chw-tracker-room-schemas
           path: app/schemas/**/*.json
           if-no-files-found: warn
+
+# Rebuild to validate repository-provided stable signing secrets.

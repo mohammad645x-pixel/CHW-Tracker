@@ -1442,6 +1442,18 @@ abstract class ChwDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertActivityEvent(event: ActivityEventEntity): Long
     @Query("SELECT * FROM workers WHERE archivedAt IS NULL ORDER BY fullName COLLATE NOCASE") abstract suspend fun getActiveWorkers(): List<WorkerEntity>
     @Query("SELECT * FROM workers ORDER BY fullName COLLATE NOCASE") abstract suspend fun getAllWorkersForReport(): List<WorkerEntity>
+
+    @Query("""
+        SELECT DISTINCT w.* FROM workers w
+        LEFT JOIN team_memberships tm ON tm.workerId = w.id
+        LEFT JOIN teams t ON t.id = tm.teamId
+        LEFT JOIN worker_assignments wa ON wa.workerId = w.id
+        LEFT JOIN locations l ON l.id = wa.locationId
+        LEFT JOIN site_areas sa ON sa.id = l.siteAreaId
+        WHERE t.projectId = :projectId OR sa.projectId = :projectId
+        ORDER BY w.fullName COLLATE NOCASE
+    """)
+    abstract suspend fun getAllWorkersForProjectReport(projectId: Long): List<WorkerEntity>
     @Query("""
         SELECT tm.id AS membershipId, tm.workerId AS workerId,
                w.fullName AS workerName, w.workerCode AS workerCode,

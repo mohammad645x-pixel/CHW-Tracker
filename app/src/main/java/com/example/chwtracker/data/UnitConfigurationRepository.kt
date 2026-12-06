@@ -35,7 +35,7 @@ class UnitConfigurationRepository(
 
         return dao.createUnitConfiguration(
             locationId = locationId,
-            unitType = unitType,
+            unitType = unitType.name,
             rooms = rooms,
             createdAt = createdAt
         )

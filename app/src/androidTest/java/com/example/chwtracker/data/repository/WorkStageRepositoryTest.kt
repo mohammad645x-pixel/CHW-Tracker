@@ -121,24 +121,30 @@ class WorkStageRepositoryTest {
     }
 
     @Test
-    fun valvePackageSubmissionIsBlockedUntilPipeScopeApproved() = runBlocking {
+    fun valvePackageSubmissionRequiresRecordedPipeScopeApproval() = runBlocking {
         val projectId = createProject("VALVE")
         insertServiceEquipment(projectId, approved = false)
-        database.workStageDao().insertStages(
-            listOf(
-                stage(
-                    projectId = projectId,
-                    stageCode = "VALVE_PACKAGE_INSTALLATION",
-                    targetType = "SERVICE_EQUIPMENT"
-                )
-            )
+
+        val pipeScope = stage(
+            projectId = projectId,
+            stageCode = "PIPE_SCOPE",
+            status = "COMPLETED"
+        ).copy(consultantStatus = "SUBMITTED")
+        val valvePackage = stage(
+            projectId = projectId,
+            stageCode = "VALVE_PACKAGE_INSTALLATION"
         )
-        val stageId = database.workStageDao()
-            .observeStagesByProject(projectId).first().single().id
+        database.workStageDao().insertStages(listOf(pipeScope, valvePackage))
+
+        val savedStages = database.workStageDao().observeStagesByProject(projectId).first()
+        val pipeScopeId = savedStages.single { it.stageCode == "PIPE_SCOPE" }.id
+        val valveStageId = savedStages.single {
+            it.stageCode == "VALVE_PACKAGE_INSTALLATION"
+        }.id
 
         var rejected = false
         try {
-            repository.submitToConsultant(projectId, stageId, 2_000L)
+            repository.submitToConsultant(projectId, valveStageId, 2_000L)
         } catch (_: IllegalStateException) {
             rejected = true
         }
@@ -146,23 +152,55 @@ class WorkStageRepositoryTest {
         assertTrue(rejected)
         assertEquals(
             "NOT_SUBMITTED",
-            database.workStageDao().getStage(projectId, stageId)?.consultantStatus
+            database.workStageDao().getStage(projectId, valveStageId)?.consultantStatus
         )
         assertTrue(database.activityLogDao().observeAllLogs(projectId).first().isEmpty())
 
-        database.structureDao().setEquipmentPipeScopeApproved(
-            projectId = projectId,
-            equipmentId = 31L,
-            approved = true
+        repository.approvePipeScope(projectId, pipeScopeId, 2_500L)
+        assertEquals(
+            "APPROVED",
+            database.workStageDao().getStage(projectId, pipeScopeId)?.consultantStatus
         )
-        repository.submitToConsultant(projectId, stageId, 3_000L)
+        assertTrue(
+            database.structureDao().isEquipmentPipeScopeApproved(projectId, 31L) == true
+        )
 
+        repository.submitToConsultant(projectId, valveStageId, 3_000L)
         assertEquals(
             "SUBMITTED",
-            database.workStageDao().getStage(projectId, stageId)?.consultantStatus
+            database.workStageDao().getStage(projectId, valveStageId)?.consultantStatus
         )
         val logs = database.activityLogDao().observeAllLogs(projectId).first()
-        assertEquals(1, logs.size)
-        assertEquals("CONSULTANT_SUBMIT", logs.single().actionType)
+        assertEquals(2, logs.size)
+        assertTrue(logs.any { it.actionType == "CONSULTANT_APPROVE" })
+        assertTrue(logs.any { it.actionType == "CONSULTANT_SUBMIT" })
+    }
+
+    @Test
+    fun reopenAndActivityLogRollbackTogetherWhenLogInsertFails() = runBlocking {
+        val projectId = createProject("ATOMIC")
+        database.workStageDao().insertStages(
+            listOf(stage(projectId, status = "COMPLETED"))
+        )
+        val stageId = database.workStageDao()
+            .observeStagesByProject(projectId).first().single().id
+
+        database.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_activity_log BEFORE INSERT ON activity_logs " +
+                "BEGIN SELECT RAISE(ABORT, 'forced activity log failure'); END"
+        )
+
+        var failed = false
+        try {
+            repository.reopenCompletedStage(projectId, stageId, 4_000L)
+        } catch (_: Exception) {
+            failed = true
+        }
+
+        assertTrue(failed)
+        val persisted = database.workStageDao().getStage(projectId, stageId)
+        assertEquals("COMPLETED", persisted?.workStatus)
+        assertEquals(900L, persisted?.completedAtMillis)
+        assertTrue(database.activityLogDao().observeAllLogs(projectId).first().isEmpty())
     }
 }

@@ -41,6 +41,9 @@ interface ProjectDao {
 
     @Delete
     suspend fun deleteProject(project: ProjectEntity)
+
+    @Query("DELETE FROM projects WHERE id = :projectId")
+    suspend fun deleteProjectById(projectId: Long): Int
 }
 
 @Dao
@@ -64,6 +67,25 @@ interface StructureDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertRoom(item: RoomEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertUnitFcu(item: UnitFcuEntity): Long
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertServiceEquipment(item: ServiceEquipmentEntity): Long
+
+    @Update suspend fun updateServiceLevel(item: ServiceLevelEntity)
+    @Update suspend fun updateServiceZone(item: ServiceZoneEntity)
+    @Update suspend fun updateTower(item: TowerEntity)
+    @Update suspend fun updateFloor(item: FloorEntity)
+    @Update suspend fun updateUnit(item: UnitEntity)
+    @Update suspend fun updateRoom(item: RoomEntity)
+    @Update suspend fun updateUnitFcu(item: UnitFcuEntity)
+    @Update suspend fun updateServiceEquipment(item: ServiceEquipmentEntity)
+
+    @Query("DELETE FROM service_levels WHERE id = :id AND projectId = :projectId") suspend fun deleteServiceLevel(projectId: Long, id: Long): Int
+    @Query("DELETE FROM service_zones WHERE id = :id AND projectId = :projectId") suspend fun deleteServiceZone(projectId: Long, id: Long): Int
+    @Query("DELETE FROM towers WHERE id = :id AND projectId = :projectId") suspend fun deleteTower(projectId: Long, id: Long): Int
+    @Query("DELETE FROM floors WHERE id = :id AND projectId = :projectId") suspend fun deleteFloor(projectId: Long, id: Long): Int
+    @Query("DELETE FROM units WHERE id = :id AND projectId = :projectId") suspend fun deleteUnit(projectId: Long, id: Long): Int
+    @Query("DELETE FROM rooms WHERE id = :id AND projectId = :projectId") suspend fun deleteRoom(projectId: Long, id: Long): Int
+    @Query("DELETE FROM unit_fcus WHERE id = :id AND projectId = :projectId") suspend fun deleteUnitFcu(projectId: Long, id: Long): Int
+    @Query("DELETE FROM service_equipment WHERE id = :id AND projectId = :projectId") suspend fun deleteServiceEquipment(projectId: Long, id: Long): Int
+
 
     // Service Levels & Zones
     @Query("SELECT * FROM service_levels WHERE projectId = :projectId ORDER BY sortOrder ASC, id ASC")
@@ -220,6 +242,9 @@ interface PeopleDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTeam(team: TeamEntity): Long
     @Update suspend fun updateTeam(team: TeamEntity)
+    @Query("DELETE FROM teams WHERE id = :id AND projectId = :projectId")
+    suspend fun deleteTeam(projectId: Long, id: Long): Int
+
 
     @Query("SELECT * FROM workers WHERE projectId = :projectId ORDER BY fullName ASC")
     fun observeWorkers(projectId: Long): Flow<List<WorkerEntity>>
@@ -229,6 +254,9 @@ interface PeopleDao {
 
     @Update
     suspend fun updateWorker(worker: WorkerEntity)
+    @Query("DELETE FROM workers WHERE id = :id AND projectId = :projectId")
+    suspend fun deleteWorker(projectId: Long, id: Long): Int
+
 
     @Query("SELECT * FROM worker_assignments WHERE projectId = :projectId ORDER BY createdAtMillis DESC")
     fun observeAssignments(projectId: Long): Flow<List<WorkerAssignmentEntity>>
@@ -238,6 +266,10 @@ interface PeopleDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAssignment(assignment: WorkerAssignmentEntity): Long
+
+    @Query("DELETE FROM worker_assignments WHERE id = :id AND projectId = :projectId")
+    suspend fun deleteAssignment(projectId: Long, id: Long): Int
+
 }
 
 @Dao

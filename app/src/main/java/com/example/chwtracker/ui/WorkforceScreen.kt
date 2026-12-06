@@ -216,8 +216,8 @@ fun WorkforceScreen(projectId: Long?) {
             }
         }
 
-        WorkGroupAssignmentPanel(dao = dao, workers = workers, today = today, onSaved = { reload++ })
-        DailyPlanningPanel(dao = dao, workers = workers, refreshKey = reload, onSaved = { reload++ })
+        WorkGroupAssignmentPanel(dao = dao, projectId = projectId, workers = workers, today = today, onSaved = { reload++ })
+        DailyPlanningPanel(dao = dao, projectId = projectId, workers = workers, refreshKey = reload, onSaved = { reload++ })
         Text("Team membership history", style = MaterialTheme.typography.titleLarge)
         if (teamMovementHistory.isEmpty()) {
             Text("Team changes will appear here as workers move between primary teams.",
@@ -587,6 +587,7 @@ private fun formatMovementTime(timestamp: Long): String =
 @Composable
 private fun WorkGroupAssignmentPanel(
     dao: com.example.chwtracker.data.ChwDao,
+    projectId: Long,
     workers: List<WorkforceRow>,
     today: String,
     onSaved: () -> Unit
@@ -604,7 +605,7 @@ private fun WorkGroupAssignmentPanel(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(projectId) {
         try {
             locations = dao.getAssignableLocationsForProject(projectId)
             if (selectedLocationId == null) selectedLocationId = locations.firstOrNull()?.id
@@ -693,6 +694,7 @@ private fun WorkGroupAssignmentPanel(
 @Composable
 private fun DailyPlanningPanel(
     dao: com.example.chwtracker.data.ChwDao,
+    projectId: Long,
     workers: List<WorkforceRow>,
     refreshKey: Int,
     onSaved: () -> Unit
@@ -717,7 +719,7 @@ private fun DailyPlanningPanel(
     var error by remember { mutableStateOf<String?>(null) }
     var revision by remember { mutableStateOf(0) }
 
-    LaunchedEffect(planDate, kind, revision, refreshKey) {
+    LaunchedEffect(projectId, planDate, kind, revision, refreshKey) {
         loading = true
         try {
             locations = dao.getAssignableLocationsForProject(projectId)

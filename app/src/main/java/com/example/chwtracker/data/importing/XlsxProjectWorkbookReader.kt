@@ -6,7 +6,9 @@ import java.io.InputStream
 import java.io.StringReader
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipInputStream
-import javax.xml.parsers.SAXParserFactory
+import android.util.Xml
+import org.xmlpull.v1.XmlPullParser
+import org.xml.sax.helpers.AttributesImpl
 import org.xml.sax.Attributes
 import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
@@ -395,29 +397,63 @@ class XlsxProjectWorkbookReader(
         return value - 1
     }
 
+    /**
+     * Android's SAX implementation does not consistently expose the Apache SAX security
+     * feature URIs. Use Android's platform pull parser instead and explicitly disable DTD
+     * processing. A DOCDECL is rejected, so external entities and entity expansion are
+     * never resolved while parsing an imported workbook.
+     */
     private fun parseXml(bytes: ByteArray, handler: DefaultHandler) {
         try {
-            val factory = SAXParserFactory.newInstance().apply { isNamespaceAware = false }
-            val reader = factory.newSAXParser().xmlReader
-            secureFeature(reader, "http://apache.org/xml/features/disallow-doctype-decl", true)
-            secureFeature(reader, "http://xml.org/sax/features/external-general-entities", false)
-            secureFeature(reader, "http://xml.org/sax/features/external-parameter-entities", false)
-            secureFeature(reader, "http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
-            reader.entityResolver = org.xml.sax.EntityResolver { _, _ -> InputSource(StringReader("")) }
-            reader.contentHandler = handler
-            reader.parse(InputSource(ByteArrayInputStream(bytes)))
+            val parser = Xml.newPullParser()
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
+            parser.setInput(ByteArrayInputStream(bytes), "UTF-8")
+
+            while (true) {
+                when (parser.eventType) {
+                    XmlPullParser.START_TAG -> {
+                        val localName = parser.name
+                        val prefix = parser.prefix.orEmpty()
+                        val qName = if (prefix.isEmpty()) localName else "$prefix:$localName"
+                        val attributes = AttributesImpl()
+                        for (index in 0 until parser.attributeCount) {
+                            val attributeName = parser.getAttributeName(index)
+                            val attributePrefix = parser.getAttributePrefix(index).orEmpty()
+                            val attributeQName = if (attributePrefix.isEmpty()) attributeName else "$attributePrefix:$attributeName"
+                            attributes.addAttribute(
+                                parser.getAttributeNamespace(index).orEmpty(),
+                                attributeName,
+                                attributeQName,
+                                "CDATA",
+                                parser.getAttributeValue(index)
+                            )
+                        }
+                        handler.startElement(parser.namespace.orEmpty(), localName, qName, attributes)
+                    }
+                    XmlPullParser.TEXT, XmlPullParser.CDSECT, XmlPullParser.IGNORABLE_WHITESPACE -> {
+                        val value = parser.text.orEmpty()
+                        if (value.isNotEmpty()) handler.characters(value.toCharArray(), 0, value.length)
+                    }
+                    XmlPullParser.END_TAG -> {
+                        val localName = parser.name
+                        val prefix = parser.prefix.orEmpty()
+                        val qName = if (prefix.isEmpty()) localName else "$prefix:$localName"
+                        handler.endElement(parser.namespace.orEmpty(), localName, qName)
+                    }
+                    XmlPullParser.DOCDECL -> {
+                        throw XlsxImportException("Workbook XML document type declarations are not allowed.")
+                    }
+                    XmlPullParser.ENTITY_REF -> {
+                        throw XlsxImportException("Workbook XML contains an unsupported entity reference.")
+                    }
+                    XmlPullParser.END_DOCUMENT -> return
+                }
+                parser.next()
+            }
         } catch (error: XlsxImportException) {
             throw error
         } catch (error: Exception) {
             throw XlsxImportException("Workbook XML is malformed or unsupported: " + (error.message ?: "parse error"))
-        }
-    }
-
-    private fun secureFeature(reader: org.xml.sax.XMLReader, name: String, enabled: Boolean) {
-        try {
-            reader.setFeature(name, enabled)
-        } catch (_: Exception) {
-            throw XlsxImportException("This Android device cannot securely parse workbook XML.")
         }
     }
 }

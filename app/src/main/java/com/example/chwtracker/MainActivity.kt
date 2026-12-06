@@ -178,22 +178,6 @@ private fun ChwTrackerApp() {
                                 },
                                 onOpenPeople = { selectedTab = 2 }
                             )
-                            "residential" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { workArea = "residential-work"; pendingLocationId = null }) {
-                                    Icon(Icons.Default.ArrowBack, contentDescription = null)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Back to Residential Work")
-                                }
-                                UnitsScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
-                            }
-                            "service" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { workArea = "overview"; pendingLocationId = null }) {
-                                    Icon(Icons.Default.ArrowBack, contentDescription = null)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Back to Work")
-                                }
-                                ServiceAreaScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
-                            }
                             else -> WorkHubScreen(
                                 dao = dao,
                                 projectId = selectedProjectId,

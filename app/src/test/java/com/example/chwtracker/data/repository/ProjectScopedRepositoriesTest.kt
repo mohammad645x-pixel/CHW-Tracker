@@ -233,7 +233,7 @@ class ProjectScopedRepositoriesTest {
         val logs = db.activityLogDao().observeAllLogs(a).first()
         assertTrue(logs.any { it.actionType == "WORKER_ASSIGNMENT_DELETE" && it.affectedEntityId == assignment })
         assertTrue(logs.any { it.actionType == "WORKER_DELETE" && it.affectedEntityId == worker })
-        assertFalse(people.ownsWorker(a, worker))
+        assertFalse(db.peopleDao().ownsWorker(a, worker))
     }
 
     @Test fun ordinaryStageTransitionsAreValidatedAndAudited() = runBlocking {

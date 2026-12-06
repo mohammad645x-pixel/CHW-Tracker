@@ -51,6 +51,22 @@ import java.util.Date
 
 enum class WorkAreaFilter { RESIDENTIAL, SERVICE }
 
+suspend fun initializeProjectWorkTracking(dao: ChwDao, projectId: Long) {
+    val repository = WorkTrackingRepository(dao)
+    val now = System.currentTimeMillis()
+    dao.getAssignableLocationsForProject(projectId).forEach { location ->
+        when (location.type) {
+            LocationType.ZONE -> repository.loadServiceZone(location.id, now)
+            LocationType.UNIT, LocationType.APARTMENT, LocationType.TOWNHOUSE -> {
+                if (dao.getUnitConfiguration(location.id) != null) {
+                    repository.load(location.id, now)
+                }
+            }
+            else -> Unit
+        }
+    }
+}
+
 @Composable
 fun WorkAreaListScreen(
     dao: ChwDao,
@@ -76,6 +92,7 @@ fun WorkAreaListScreen(
         loading = true
         error = null
         try {
+            initializeProjectWorkTracking(dao, projectId)
             val allStages = dao.getCarryForwardStagesForProject(projectId)
             stages = allStages.filter { row -> dao.getLocation(row.locationId)?.type in locationType }
         } catch (failure: Exception) {

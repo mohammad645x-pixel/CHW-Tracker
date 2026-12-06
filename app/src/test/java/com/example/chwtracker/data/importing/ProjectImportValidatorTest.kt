@@ -29,8 +29,8 @@ class ProjectImportValidatorTest {
             (1..13).map { FloorRow(tower.code, it, "Floor $it", it + 1) }
         }
         val units = listOf(
-            UnitRow("T01", 3, "0301", ImportedUnitType.APARTMENT, 20),
-            UnitRow("T01", 1, "TH-01", ImportedUnitType.TOWNHOUSE, 21)
+            UnitRow("T01", 3, "0301", "APARTMENT", 20),
+            UnitRow("T01", 1, "TH-01", "TOWNHOUSE", 21)
         )
         val unitFcus = listOf(
             UnitFcuRow("T01", 3, "0301", "LIVING", "Living", null, 2),
@@ -92,10 +92,18 @@ class ProjectImportValidatorTest {
         assertTrue(ProjectImportValidator().validate(draft).isValid)
     }
 
-    @Test fun apartmentRejectsRoomOutsideFixedCatalog() {
-        val draft = validDraft().copy(unitFcus = listOf(
-            UnitFcuRow("T01", 3, "0301", "KITCHEN", "Kitchen", null, 15)
-        ))
+    @Test fun projectDefinedUnitTypesAndRoomNamesAreAccepted() {
+        listOf("APARTMENT", "TOWNHOUSE", "VILLA", "STUDIO", "DUPLEX", "CUSTOM-TYPE").forEach { type ->
+            val draft = validDraft().copy(
+                units = listOf(UnitRow("T01", 3, "U-$type", type, 20)),
+                unitFcus = listOf(UnitFcuRow("T01", 3, "U-$type", "ROOM-01", "Flexible Room", null, 21))
+            )
+            assertTrue("Expected $type to be accepted", ProjectImportValidator().validate(draft).isValid)
+        }
+    }
+
+    @Test fun blankUnitTypeIsRejected() {
+        val draft = validDraft().copy(units = listOf(UnitRow("T01", 3, "U-01", "  ", 20)))
         assertFalse(ProjectImportValidator().validate(draft).isValid)
     }
 }

@@ -2241,6 +2241,134 @@ abstract class ChwDao {
         ))
     }
 
+
+    // Project-scoped workforce queries. Worker records remain a shared master
+    // register; team membership, attendance and active work are project-bound.
+    @Query("SELECT * FROM teams WHERE projectId = :projectId AND archivedAt IS NULL ORDER BY name COLLATE NOCASE")
+    abstract suspend fun getActiveTeamsForProject(projectId: Long): List<TeamEntity>
+
+    @Query("SELECT * FROM work_groups WHERE projectId = :projectId AND endedAt IS NULL ORDER BY createdAt DESC")
+    abstract suspend fun getActiveWorkGroupsForProject(projectId: Long): List<WorkGroupEntity>
+
+    @Query("SELECT * FROM attendance WHERE projectId = :projectId AND workerId = :workerId AND workDate = :workDate LIMIT 1")
+    abstract suspend fun getAttendanceForProject(workerId: Long, workDate: String, projectId: Long): AttendanceEntity?
+
+    @Query("SELECT * FROM attendance WHERE projectId = :projectId AND workDate = :workDate ORDER BY workerId")
+    abstract suspend fun getAttendanceForProjectDate(projectId: Long, workDate: String): List<AttendanceEntity>
+
+    @Query("""
+        SELECT DISTINCT w.* FROM workers w
+        LEFT JOIN team_memberships tm ON tm.workerId = w.id
+        LEFT JOIN teams t ON t.id = tm.teamId
+        LEFT JOIN worker_assignments wa ON wa.workerId = w.id
+        LEFT JOIN locations l ON l.id = wa.locationId
+        LEFT JOIN site_areas sa ON sa.id = l.siteAreaId
+        LEFT JOIN attendance a ON a.workerId = w.id AND a.projectId = :projectId
+        WHERE w.archivedAt IS NULL
+          AND (t.projectId = :projectId OR sa.projectId = :projectId OR a.projectId = :projectId)
+        ORDER BY w.fullName COLLATE NOCASE
+    """)
+    abstract suspend fun getActiveWorkersForProject(projectId: Long): List<WorkerEntity>
+
+    @Query("""
+        SELECT tm.* FROM team_memberships tm
+        INNER JOIN teams t ON t.id = tm.teamId
+        WHERE tm.workerId = :workerId AND t.projectId = :projectId AND tm.endedAt IS NULL
+        ORDER BY tm.startedAt DESC, tm.id DESC LIMIT 1
+    """)
+    abstract suspend fun getPrimaryMembershipForProject(workerId: Long, projectId: Long): TeamMembershipEntity?
+
+    @Query("""
+        SELECT wa.* FROM worker_assignments wa
+        INNER JOIN locations l ON l.id = wa.locationId
+        INNER JOIN site_areas sa ON sa.id = l.siteAreaId
+        WHERE wa.workerId = :workerId AND sa.projectId = :projectId AND wa.endedAt IS NULL
+        LIMIT 1
+    """)
+    abstract suspend fun getActiveAssignmentForProject(workerId: Long, projectId: Long): WorkerAssignmentEntity?
+
+    @Query("""
+        SELECT l.* FROM locations l
+        INNER JOIN site_areas sa ON sa.id = l.siteAreaId
+        WHERE sa.projectId = :projectId AND l.archivedAt IS NULL
+          AND l.type IN ('ZONE', 'UNIT', 'APARTMENT', 'TOWNHOUSE')
+        ORDER BY l.displayName COLLATE NOCASE, l.code COLLATE NOCASE
+    """)
+    abstract suspend fun getAssignableLocationsForProject(projectId: Long): List<LocationEntity>
+
+    @Query("""
+        SELECT tm.id AS membershipId, tm.workerId AS workerId, w.fullName AS workerName,
+               w.workerCode AS workerCode, tm.teamId AS teamId, t.name AS teamName,
+               tm.startedAt AS startedAt, tm.endedAt AS endedAt, NULL AS previousTeamName
+        FROM team_memberships tm
+        INNER JOIN workers w ON w.id = tm.workerId
+        INNER JOIN teams t ON t.id = tm.teamId
+        WHERE t.projectId = :projectId
+        ORDER BY tm.startedAt DESC, tm.id DESC LIMIT :limit
+    """)
+    abstract suspend fun getTeamMovementHistoryForProject(projectId: Long, limit: Int = 30): List<TeamMovementHistoryRow>
+
+    @Query("""
+        SELECT wa.id AS assignmentId, wa.workerId AS workerId, w.fullName AS workerName,
+               w.workerCode AS workerCode, l.displayName AS locationName, wa.workType AS workType,
+               wa.stageKey AS stageKey, wa.startedAt AS startedAt, wa.endedAt AS endedAt,
+               NULL AS previousLocationName, NULL AS previousWorkType, NULL AS previousStageKey,
+               wg.name AS groupName
+        FROM worker_assignments wa
+        INNER JOIN workers w ON w.id = wa.workerId
+        INNER JOIN locations l ON l.id = wa.locationId
+        INNER JOIN site_areas sa ON sa.id = l.siteAreaId
+        LEFT JOIN work_groups wg ON wg.id = wa.workGroupId
+        WHERE sa.projectId = :projectId
+        ORDER BY wa.startedAt DESC, wa.id DESC LIMIT :limit
+    """)
+    abstract suspend fun getAssignmentMovementHistoryForProject(projectId: Long, limit: Int = 30): List<AssignmentMovementHistoryRow>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertTeamForProjectInternal(team: TeamEntity): Long
+
+    @Transaction
+    open suspend fun createTeamForProject(projectId: Long, name: String, createdAt: Long): Long {
+        require(projectId > 0) { "A valid project is required" }
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(createdAt)
+        val cleanName = com.example.chwtracker.domain.WorkforceRules.validateTeamName(name)
+        val duplicate = activeTeamNameExists(cleanName, -1L)
+        check(!duplicate) { "An active team already uses this name" }
+        return insertTeamForProjectInternal(TeamEntity(name = cleanName, createdAt = createdAt, projectId = projectId))
+    }
+
+    @Transaction
+    open suspend fun recordAttendanceForProject(
+        projectId: Long,
+        workerId: Long,
+        workDate: String,
+        status: AttendanceStatus,
+        recordedAt: Long,
+        note: String? = null
+    ): Long {
+        require(projectId > 0) { "A valid project is required" }
+        com.example.chwtracker.domain.WorkforceRules.validateAttendanceDate(workDate)
+        com.example.chwtracker.domain.WorkforceRules.validateTimestamp(recordedAt)
+        val worker = checkNotNull(getWorkerById(workerId)) { "Worker does not exist" }
+        check(worker.archivedAt == null) { "Archived workers cannot receive attendance" }
+        if (status == AttendanceStatus.ABSENT) {
+            check(getActiveAssignmentForProject(workerId, projectId) == null) {
+                "End the worker's active assignment in this project before marking them Absent"
+            }
+        }
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val existing = getAttendanceForProject(workerId, workDate, projectId)
+        return if (existing == null) {
+            insertAttendanceInternal(AttendanceEntity(
+                workerId = workerId, workDate = workDate, status = status,
+                recordedAt = recordedAt, note = cleanNote, projectId = projectId
+            ))
+        } else {
+            updateAttendanceInternal(existing.copy(status = status, recordedAt = recordedAt, note = cleanNote))
+            existing.id
+        }
+    }
+
 }
 
 @Database(

@@ -36,14 +36,8 @@ class ProjectImportValidator {
         duplicateRows(draft.serviceLevels.map { it.code to it.excelRow }, "ServiceLevels", "ServiceLevelCode")
         duplicateRows(draft.serviceLevels.map { it.name to it.excelRow }, "ServiceLevels", "ServiceLevelName")
         duplicateRows(draft.towers.map { it.code to it.excelRow }, "Towers", "TowerCode")
-        if (draft.serviceLevels.size != 3) {
-            issue("ServiceLevels", null, "ServiceLevelCode", null, "Exactly three service levels are required")
-        }
-
-        val expectedLevels = setOf("ground floor", "podium 01", "podium 02")
-        val actualLevels = draft.serviceLevels.map { key(it.name) }.toSet()
-        if (actualLevels != expectedLevels) {
-            issue("ServiceLevels", null, null, null, "The Service Area must contain Ground Floor, Podium 01, and Podium 02 exactly once")
+        if (draft.serviceLevels.isEmpty()) {
+            issue("ServiceLevels", null, "ServiceLevelCode", null, "At least one service level is required")
         }
         draft.serviceLevels.forEach {
             if (it.code.isBlank()) issue("ServiceLevels", it.excelRow, "ServiceLevelCode", null, "ServiceLevelCode is required")
@@ -58,9 +52,8 @@ class ProjectImportValidator {
         }
         draft.serviceLevels.forEach { level ->
             val actual = draft.serviceZones.filter { key(it.serviceLevelCode) == key(level.code) }.map { key(it.zoneCode) }.toSet()
-            val expected = (1..15).map { "part %02d".format(it) }.toSet()
-            if (actual != expected) {
-                issue("ServiceZones", null, null, level.code, "Each service level must contain Parts 01 through 15 exactly once")
+            if (actual.isEmpty()) {
+                issue("ServiceZones", null, null, level.code, "Each service level must contain at least one Part")
             }
         }
         val zoneKeys = draft.serviceZones.map { key(it.serviceLevelCode) to key(it.zoneCode) }.toSet()
@@ -84,8 +77,8 @@ class ProjectImportValidator {
         draft.units.forEach {
             if ((key(it.towerCode) to it.floorNumber) !in floorKeys) issue("Units", it.excelRow, "TowerCode/FloorNumber", it.unitCode, "Unit references an unknown floor")
             if (it.unitCode.isBlank()) issue("Units", it.excelRow, "UnitCode", null, "UnitCode is required and must be preserved as text")
-            val expected = if (it.floorNumber in 1..2) ImportedUnitType.TOWNHOUSE else ImportedUnitType.APARTMENT
-            if (it.floorNumber in 1..13 && it.unitType != expected) issue("Units", it.excelRow, "UnitType", it.unitCode, "UnitType conflicts with the agreed floor type")
+            // UnitType is explicitly supplied by the workbook. Do not infer it from the
+            // floor number: projects may place apartments and townhouses on different levels.
         }
         val unitKeys = draft.units.map { Triple(key(it.towerCode), it.floorNumber, key(it.unitCode)) }.toSet()
         duplicateRows(draft.unitFcus.map { "${it.towerCode}|${it.floorNumber}|${it.unitCode}|${it.roomKey}" to it.excelRow }, "UnitFCUs", "Unit/RoomKey")

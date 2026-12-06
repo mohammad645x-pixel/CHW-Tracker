@@ -634,7 +634,7 @@ abstract class ChwDao {
             if (config == null) {
                 val unitId = insertUnitConfiguration(UnitConfigurationEntity(locationId = locationId, unitType = unitType, createdAt = updatedAt))
                 rows.forEach { f ->
-                    val roomId = insertUnitRoom(UnitRoomEntity(unitId = unitId, roomKey = f.roomKey.trim(), displayName = f.roomName.trim(), isCustomName = unitType == UnitType.TOWNHOUSE))
+                    val roomId = insertUnitRoom(UnitRoomEntity(unitId = unitId, roomKey = f.roomKey.trim(), displayName = f.roomName.trim(), isCustomName = true))
                     insertUnitFcu(UnitFcuEntity(unitId = unitId, roomId = roomId, label = f.fcuLabel?.takeIf { it.isNotBlank() }?.trim() ?: f.roomName.trim() + " FCU"))
                 }
             } else {
@@ -727,10 +727,11 @@ abstract class ChwDao {
     @Transaction
     open suspend fun createUnitLocation(
         floorId: Long,
-        unitType: UnitType,
+        unitType: String,
         unitCode: String,
         createdAt: Long
     ): Long {
+        require(unitType.trim().isNotEmpty()) { "Unit type cannot be blank" }
         val normalizedCode = unitCode.trim()
         require(normalizedCode.isNotEmpty()) { "Unit identifier cannot be blank" }
         require(createdAt >= 0) { "Creation time cannot be negative" }
@@ -742,7 +743,7 @@ abstract class ChwDao {
             LocationEntity(
                 siteAreaId = floor.siteAreaId,
                 parentLocationId = floorId,
-                type = if (unitType == UnitType.APARTMENT) LocationType.APARTMENT else LocationType.TOWNHOUSE,
+                type = LocationType.UNIT,
                 code = normalizedCode,
                 displayName = normalizedCode,
                 createdAt = createdAt
@@ -1286,7 +1287,7 @@ abstract class ChwDao {
             if (draft.workType == WorkType.FCU) {
                 val hasFcu = when (location.type) {
                     LocationType.ZONE -> getServiceEquipmentForZone(location.id).any { it.equipmentType == ServiceEquipmentType.FCU }
-                    LocationType.APARTMENT, LocationType.TOWNHOUSE ->
+                    LocationType.UNIT, LocationType.APARTMENT, LocationType.TOWNHOUSE ->
                         getUnitConfiguration(location.id)?.let { getUnitFcus(it.id).isNotEmpty() } == true
                     else -> false
                 }
@@ -1785,7 +1786,7 @@ abstract class ChwDao {
         val cleanName = com.example.chwtracker.domain.WorkforceRules.validateTeamName(name)
         require(stageKey.isNotBlank() && stageKey.length <= 120) { "A valid work stage is required" }
         val targetLocation = checkNotNull(getLocation(locationId)) { "Work location does not exist" }
-        check(targetLocation.archivedAt == null && targetLocation.type in setOf(LocationType.ZONE, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
+        check(targetLocation.archivedAt == null && targetLocation.type in setOf(LocationType.ZONE, LocationType.UNIT, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
             "Assignments must target an active Part/Zone, Apartment or Townhouse"
         }
         val allowedStages = if (workType == WorkType.PIPE) WorkTrackingRepository.PIPE_STAGES else WorkTrackingRepository.FCU_STAGES

@@ -59,6 +59,7 @@ private fun ChwTrackerApp() {
     var pendingLocationId by remember { mutableStateOf<Long?>(null) }
     var workArea by remember { mutableStateOf("overview") }
     var workDetailReturnArea by remember { mutableStateOf("overview") }
+    var unitsArea by remember { mutableStateOf("residential") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val projectPrefs = remember(context) {
@@ -172,6 +173,7 @@ private fun ChwTrackerApp() {
                                 onOpenUnits = { locationId ->
                                     pendingLocationId = locationId
                                     selectedTab = 3
+                                    unitsArea = "residential"
                                     workArea = "overview"
                                 }
                             )
@@ -205,7 +207,23 @@ private fun ChwTrackerApp() {
                             )
                         }
                         2 -> WorkforceScreen(selectedProjectId)
-                        3 -> UnitsScreen(initialLocationId = pendingLocationId, initialProjectId = selectedProjectId, onLocationConsumed = { pendingLocationId = null })
+                        3 -> if (unitsArea == "service-setup") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { unitsArea = "residential" }) {
+                                    Icon(Icons.Default.ArrowBack, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Back to Units")
+                                }
+                                ServiceAreaScreen(initialProjectId = selectedProjectId)
+                            }
+                        } else {
+                            UnitsScreen(
+                                initialLocationId = pendingLocationId,
+                                initialProjectId = selectedProjectId,
+                                onLocationConsumed = { pendingLocationId = null },
+                                onOpenServiceSetup = { unitsArea = "service-setup" }
+                            )
+                        }
                         4 -> ReportsScreen(dao, selectedProjectId)
                         else -> ModulePlaceholder(destinations[selectedTab])
                     }

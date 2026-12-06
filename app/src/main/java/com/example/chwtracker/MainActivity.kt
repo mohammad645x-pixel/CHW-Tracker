@@ -51,11 +51,31 @@ private val destinations = listOf(
 private fun ChwTrackerApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var pendingLocationId by remember { mutableStateOf<Long?>(null) }
-    var selectedProjectId by remember { mutableStateOf<Long?>(null) }
-    var selectedProjectName by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val projectPrefs = remember(context) {
+        context.getSharedPreferences("chw_tracker_session", android.content.Context.MODE_PRIVATE)
+    }
+    var selectedProjectId by remember {
+        mutableStateOf(projectPrefs.getLong("selected_project_id", -1L).takeIf { it > 0L })
+    }
+    var selectedProjectName by remember {
+        mutableStateOf(projectPrefs.getString("selected_project_name", null))
+    }
     val dao = remember(context) { ChwDatabaseProvider.get(context).chwDao() }
+
+    LaunchedEffect(dao) {
+        val savedId = selectedProjectId ?: return@LaunchedEffect
+        val project = dao.getProjectById(savedId)
+        if (project == null) {
+            selectedProjectId = null
+            selectedProjectName = null
+            projectPrefs.edit().remove("selected_project_id").remove("selected_project_name").apply()
+        } else {
+            selectedProjectName = project.name
+            projectPrefs.edit().putString("selected_project_name", project.name).apply()
+        }
+    }
     MaterialTheme {
         Scaffold(
             topBar = {
@@ -90,6 +110,10 @@ private fun ChwTrackerApp() {
                         0 -> DashboardContent(dao, onProjectSelected = { project ->
                             selectedProjectId = project.id
                             selectedProjectName = project.name
+                            projectPrefs.edit()
+                                .putLong("selected_project_id", project.id)
+                                .putString("selected_project_name", project.name)
+                                .apply()
                             pendingLocationId = null
                             selectedTab = 1
                         }) { alert ->

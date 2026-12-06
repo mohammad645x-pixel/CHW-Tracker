@@ -38,7 +38,6 @@ import com.example.chwtracker.data.UnitWorkTracking
 import com.example.chwtracker.data.WorkTrackingRepository
 import com.example.chwtracker.data.SiteStructureRepository
 import com.example.chwtracker.data.UnitConfigurationRepository
-import com.example.chwtracker.data.UnitType
 import kotlinx.coroutines.launch
 
 @Composable
@@ -66,10 +65,10 @@ fun UnitsScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit 
     var unitConfigured by remember { mutableStateOf(false) }
     var workTracking by remember { mutableStateOf<UnitWorkTracking?>(null) }
     var unitCode by remember { mutableStateOf("") }
-    var townhouseRoomName by remember { mutableStateOf("") }
-    val townhouseRooms = remember { mutableStateListOf<String>() }
-    val apartmentRooms = listOf("Living", "MBR", "BR02", "BR03", "MR")
-    val selectedApartmentRooms = remember { mutableStateListOf<String>() }
+    var unitTypeName by remember { mutableStateOf("APARTMENT") }
+    var selectedUnitType by remember { mutableStateOf("APARTMENT") }
+    var roomNameInput by remember { mutableStateOf("") }
+    val configuredRoomNames = remember { mutableStateListOf<String>() }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
@@ -82,7 +81,7 @@ fun UnitsScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit 
         busy = true
         try {
             val target = siteRepository.getLocation(targetId) ?: error("Alert location no longer exists")
-            require(target.type == LocationType.APARTMENT || target.type == LocationType.TOWNHOUSE) {
+            require(target.type in setOf(LocationType.UNIT, LocationType.APARTMENT, LocationType.TOWNHOUSE)) {
                 "This alert belongs to a service location, not a residential unit"
             }
             val floor = target.parentLocationId?.let { siteRepository.getLocation(it) }
@@ -106,6 +105,7 @@ fun UnitsScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit 
             selectedUnit = target
             copySourceUnit = null
             val config = dao.getUnitConfiguration(target.id)
+            selectedUnitType = config?.unitType ?: unitTypeName
             unitConfigured = config != null
             unitRooms = if (config == null) emptyList() else dao.getUnitRooms(config.id).map { it.displayName }
             workTracking = if (config == null) null else workRepository.load(target.id, System.currentTimeMillis())
@@ -230,20 +230,18 @@ fun UnitsScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit 
                                 }
                             }
                         ) {
-                            val kind = if ((floor.code.removePrefix("F").toIntOrNull() ?: 99) <= 2) "Townhouses" else "Apartments"
-                            Text("${floor.displayName} · $kind")
+                            Text("${floor.displayName} · Units")
                         }
                     }
                 }
             }
         }
         if (selectedFloor != null) {
-            val floorNumber = selectedFloor!!.code.removePrefix("F").toIntOrNull() ?: 99
-            val unitType = if (floorNumber <= 2) UnitType.TOWNHOUSE else UnitType.APARTMENT
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${selectedTower!!.displayName} · ${selectedFloor!!.displayName}", style = MaterialTheme.typography.titleMedium)
-                    Text(if (unitType == UnitType.TOWNHOUSE) "Townhouse units" else "Apartment units")
+                    Text("Units · enter the type used by this project")
+                    OutlinedTextField(value = unitTypeName, onValueChange = { unitTypeName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Unit type (e.g. APARTMENT, VILLA, STUDIO)") }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = unitCode,
@@ -256,7 +254,7 @@ fun UnitsScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit 
                             scope.launch {
                                 busy = true
                                 try {
-                                    siteRepository.addUnit(selectedFloor!!.id, unitType, unitCode, System.currentTimeMillis())
+                                    siteRepository.addUnit(selectedFloor!!.id, unitTypeName, unitCode, System.currentTimeMillis())
                                     units = siteRepository.getChildren(selectedFloor!!.id)
                                     unitCode = ""
                                     message = "Unit added."
@@ -279,9 +277,9 @@ fun UnitsScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit 
                                         unitRooms = if (config == null) emptyList() else
                                             dao.getUnitRooms(config.id).map { it.displayName }
                                         workTracking = if (config == null) null else workRepository.load(unit.id, System.currentTimeMillis())
-                                        selectedApartmentRooms.clear()
-                                        townhouseRooms.clear()
-                                        townhouseRoomName = ""
+                                        selectedUnitType = config?.unitType ?: unitTypeName
+                                        configuredRoomNames.clear()
+                                        roomNameInput = ""
                                         message = "Selected ${unit.displayName}"
                                     } catch (error: Throwable) { showError(error) }
                                 }
@@ -293,7 +291,6 @@ fun UnitsScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit 
         }
         if (selectedUnit != null) {
             LocationControlPanel(locationId = selectedUnit!!.id, dao = dao)
-            val isApartment = selectedUnit!!.type == LocationType.APARTMENT
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("FCU setup · ${selectedUnit!!.displayName}", style = MaterialTheme.typography.titleMedium)
@@ -397,66 +394,24 @@ fun UnitsScreen(initialLocationId: Long? = null, onLocationConsumed: () -> Unit 
                                 dao = dao
                             )
                         }
-                    } else if (isApartment) {
-                        Text("Select only the rooms present in this apartment.")
-                        apartmentRooms.forEach { room ->
-                            Row {
-                                Checkbox(
-                                    checked = selectedApartmentRooms.contains(room),
-                                    onCheckedChange = { checked ->
-                                        if (checked) selectedApartmentRooms.add(room) else selectedApartmentRooms.remove(room)
-                                    }
-                                )
-                                Text(room, modifier = Modifier.padding(top = 12.dp))
-                            }
-                        }
-                        Button(enabled = !busy && selectedApartmentRooms.isNotEmpty(), onClick = {
-                            scope.launch {
-                                busy = true
-                                try {
-                                    unitRepository.createUnit(
-                                        locationId = selectedUnit!!.id,
-                                        unitType = UnitType.APARTMENT,
-                                        selectedApartmentRooms = selectedApartmentRooms.toList(),
-                                        createdAt = System.currentTimeMillis()
-                                    )
-                                    unitConfigured = true
-                                    unitRooms = selectedApartmentRooms.toList()
-                                    workTracking = workRepository.load(selectedUnit!!.id, System.currentTimeMillis())
-                                    message = "Apartment FCU configuration saved."
-                                } catch (error: Throwable) { showError(error) }
-                                finally { busy = false }
-                            }
-                        }) { Text("Save FCU setup") }
                     } else {
-                        Text("Add the required FCUs using the actual room names.")
-                        OutlinedTextField(
-                            value = townhouseRoomName,
-                            onValueChange = { townhouseRoomName = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Room name") },
-                            singleLine = true
-                        )
-                        Button(enabled = townhouseRoomName.isNotBlank(), onClick = {
-                            val name = townhouseRoomName.trim()
-                            if (townhouseRooms.none { it.equals(name, ignoreCase = true) }) townhouseRooms.add(name)
-                            townhouseRoomName = ""
+                        Text("Add the rooms that exist in this unit. Room lists are independent of unit type.")
+                        OutlinedTextField(value = roomNameInput, onValueChange = { roomNameInput = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Room name") }, singleLine = true)
+                        Button(enabled = roomNameInput.isNotBlank(), onClick = {
+                            val name = roomNameInput.trim()
+                            if (configuredRoomNames.none { it.equals(name, ignoreCase = true) }) configuredRoomNames.add(name)
+                            roomNameInput = ""
                         }) { Text("Add room") }
-                        townhouseRooms.forEach { Text("• $it") }
-                        Button(enabled = !busy && townhouseRooms.isNotEmpty(), onClick = {
+                        configuredRoomNames.forEach { Text("• $it") }
+                        Button(enabled = !busy && selectedUnitType.isNotBlank() && configuredRoomNames.isNotEmpty(), onClick = {
                             scope.launch {
                                 busy = true
                                 try {
-                                    unitRepository.createUnit(
-                                        locationId = selectedUnit!!.id,
-                                        unitType = UnitType.TOWNHOUSE,
-                                        townhouseRoomNames = townhouseRooms.toList(),
-                                        createdAt = System.currentTimeMillis()
-                                    )
+                                    unitRepository.createUnit(selectedUnit!!.id, selectedUnitType, configuredRoomNames.toList(), System.currentTimeMillis())
                                     unitConfigured = true
-                                    unitRooms = townhouseRooms.toList()
+                                    unitRooms = configuredRoomNames.toList()
                                     workTracking = workRepository.load(selectedUnit!!.id, System.currentTimeMillis())
-                                    message = "Townhouse FCU configuration saved."
+                                    message = "FCU configuration saved for $selectedUnitType."
                                 } catch (error: Throwable) { showError(error) }
                                 finally { busy = false }
                             }

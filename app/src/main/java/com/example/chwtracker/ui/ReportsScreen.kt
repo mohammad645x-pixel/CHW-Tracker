@@ -50,6 +50,7 @@ private enum class ReportKind(val title: String, val filePrefix: String) {
 
 @Composable
 fun ReportsScreen(dao: ChwDao, projectId: Long?) {
+    ProjectImportPreviewPanel()
     if (projectId == null) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Select a project first", style = MaterialTheme.typography.titleLarge)

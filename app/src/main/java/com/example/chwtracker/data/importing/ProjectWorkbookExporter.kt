@@ -31,8 +31,8 @@ class ProjectWorkbookExporter(private val dao: ChwDao) {
         val units = mutableListOf(listOf("TowerCode", "FloorNumber", "UnitCode", "UnitType"))
         val fcus = mutableListOf(listOf("TowerCode", "FloorNumber", "UnitCode", "RoomKey", "RoomName", "FcuLabel"))
         val equipment = mutableListOf(listOf("EquipmentName", "EquipmentType", "ServiceLevelCode", "ZoneCode", "Description"))
-        val progress = mutableListOf(listOf("LocationType", "LocationCode", "LocationName", "WorkType", "Scope", "Stage", "Status", "ScopeProgressPercent", "StartedAt", "CompletedAt", "LastUpdatedAt"))
-        val handovers = mutableListOf(listOf("HandoverID", "Location", "Scope", "HandoverType", "Status", "SubmittedAt", "DecidedAt", "Notes"))
+        val progress = mutableListOf<List<String?>>(listOf("LocationType", "LocationCode", "LocationName", "WorkType", "Scope", "Stage", "Status", "ScopeProgressPercent", "StartedAt", "CompletedAt", "LastUpdatedAt"))
+        val handovers = mutableListOf<List<String?>>(listOf("HandoverID", "Location", "Scope", "HandoverType", "Status", "SubmittedAt", "DecidedAt", "Notes"))
         val activity = mutableListOf(listOf("EventType", "OccurredAt", "RelatedType", "RelatedID", "LocationID", "WorkerID", "TeamID", "BeforeJSON", "AfterJSON", "Note"))
 
         val allLocations = mutableListOf<LocationEntity>()

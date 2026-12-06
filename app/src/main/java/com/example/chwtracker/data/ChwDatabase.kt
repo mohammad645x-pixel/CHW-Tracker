@@ -1928,7 +1928,7 @@ abstract class ChwDao {
         INNER JOIN location_controls lc ON lc.locationId = l.id
         WHERE lc.isReady = 1
           AND l.archivedAt IS NULL
-          AND l.type IN ('ZONE', 'APARTMENT', 'TOWNHOUSE')
+          AND l.type IN ('ZONE', 'UNIT', 'APARTMENT', 'TOWNHOUSE')
           AND NOT EXISTS (
               SELECT 1 FROM worker_assignments wa
               WHERE wa.locationId = l.id AND wa.endedAt IS NULL

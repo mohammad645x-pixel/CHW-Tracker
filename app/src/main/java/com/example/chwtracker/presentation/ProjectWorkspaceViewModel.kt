@@ -60,7 +60,7 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
     }
 
     fun selectProject(projectId: Long?) {
-        observers.forEach(Job::cancel)
+        observers.forEach { it.cancel() }
         observers.clear()
         _selectedProjectId.value = projectId
         clearProjectData()
@@ -174,7 +174,7 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
     fun dismissError() { _error.value = null }
 
     override fun onCleared() {
-        observers.forEach(Job::cancel)
+        observers.forEach { it.cancel() }
         observers.clear()
         super.onCleared()
     }

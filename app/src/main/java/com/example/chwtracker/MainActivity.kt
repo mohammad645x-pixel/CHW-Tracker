@@ -58,6 +58,7 @@ private fun ChwTrackerApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var pendingLocationId by remember { mutableStateOf<Long?>(null) }
     var workArea by remember { mutableStateOf("overview") }
+    var workDetailReturnArea by remember { mutableStateOf("overview") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val projectPrefs = remember(context) {
@@ -134,19 +135,44 @@ private fun ChwTrackerApp() {
                                 val location = locationId?.let { dao.getLocation(it) }
                                 if (location != null) {
                                     pendingLocationId = location.id
-                                    workArea = if (location.type == com.example.chwtracker.data.LocationType.ZONE) "service" else "residential"
+                                    workDetailReturnArea = "overview"
+                                    workArea = "work-detail"
                                     selectedTab = 1
                                 }
                             }
                         }
                         1 -> when (workArea) {
-                            "residential-work" -> ResidentialWorkScreen(
+                            "residential-work" -> WorkAreaListScreen(
                                 dao = dao,
                                 projectId = selectedProjectId,
+                                area = WorkAreaFilter.RESIDENTIAL,
                                 onBack = { workArea = "overview" },
-                                onOpenLocation = { locationId ->
+                                onOpenWork = { locationId ->
                                     pendingLocationId = locationId
-                                    workArea = "residential"
+                                    workDetailReturnArea = "residential-work"
+                                    workArea = "work-detail"
+                                }
+                            )
+                            "service-work" -> WorkAreaListScreen(
+                                dao = dao,
+                                projectId = selectedProjectId,
+                                area = WorkAreaFilter.SERVICE,
+                                onBack = { workArea = "overview" },
+                                onOpenWork = { locationId ->
+                                    pendingLocationId = locationId
+                                    workDetailReturnArea = "service-work"
+                                    workArea = "work-detail"
+                                }
+                            )
+                            "work-detail" -> WorkExecutionScreen(
+                                dao = dao,
+                                projectId = selectedProjectId,
+                                locationId = pendingLocationId,
+                                onBack = { workArea = workDetailReturnArea },
+                                onOpenUnits = { locationId ->
+                                    pendingLocationId = locationId
+                                    selectedTab = 3
+                                    workArea = "overview"
                                 }
                             )
                             "residential" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -169,15 +195,13 @@ private fun ChwTrackerApp() {
                                 dao = dao,
                                 projectId = selectedProjectId,
                                 onOpenLocation = { locationId ->
-                                    scope.launch {
-                                        val location = dao.getLocation(locationId)
-                                        if (location != null) {
-                                            pendingLocationId = location.id
-                                            workArea = if (location.type == com.example.chwtracker.data.LocationType.ZONE) "service" else "residential"
-                                        }
-                                    }
+                                    pendingLocationId = locationId
+                                    workDetailReturnArea = "overview"
+                                    workArea = "work-detail"
                                 },
-                                onOpenArea = { workArea = if (it == "residential") "residential-work" else it }
+                                onOpenArea = {
+                                    workArea = if (it == "residential") "residential-work" else "service-work"
+                                }
                             )
                         }
                         2 -> WorkforceScreen(selectedProjectId)

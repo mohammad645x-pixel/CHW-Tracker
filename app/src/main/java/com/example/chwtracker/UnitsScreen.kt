@@ -148,7 +148,6 @@ fun UnitsScreen(initialLocationId: Long? = null, initialProjectId: Long? = null,
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        ProjectImportPreviewPanel()
         Text("Site & Unit Setup", style = MaterialTheme.typography.headlineSmall)
         Text(
             "Create the confirmed tower/floor structure, then enter unit identifiers exactly as shown on the drawings.",

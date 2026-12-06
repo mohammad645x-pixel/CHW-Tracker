@@ -43,7 +43,7 @@ private val destinations = listOf(
     AppDestination("Service", Icons.Default.Build, "Service equipment and Part/Zone tracking"),
     AppDestination("Workforce", Icons.Default.Groups, "Workers, teams and daily attendance"),
     AppDestination("Floors", Icons.Default.Assignment, "Floor and apartment matrix"),
-    AppDestination("Reports", Icons.Default.PictureAsPdf, "PDF report preparation")
+    AppDestination("PDF", Icons.Default.PictureAsPdf, "Project import and export")
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -312,9 +312,8 @@ private fun DashboardContent(dao: ChwDao, projectId: Long?, onProjectSelected: (
                 }
             }
         }
-        // Keep imported projects visible above the workbook import controls.
+        // Keep project selection available on the dashboard.
         ProjectDirectoryPanel(dao, onProjectSelected)
-        ProjectImportPreviewPanel()
     }
 }
 

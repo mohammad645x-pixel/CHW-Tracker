@@ -281,6 +281,8 @@ private fun DashboardContent(dao: ChwDao, onAlertClick: (ActionAlertEntity) -> U
                 }
             }
         }
+        // Keep project workbook import reachable from the main dashboard.
+        ProjectImportPreviewPanel()
     }
 }
 

@@ -404,6 +404,9 @@ class XlsxProjectWorkbookReader(
      * never resolved while parsing an imported workbook.
      */
     private fun parseXml(bytes: ByteArray, handler: DefaultHandler) {
+        // FEATURE_PROCESS_DOCDECL=false prevents DTD processing, but Android parsers may
+        // silently omit the DOCDECL event. Reject the declaration in the raw XML bytes too.
+        rejectDocumentTypeDeclaration(bytes)
         try {
             val parser = Xml.newPullParser()
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
@@ -456,4 +459,21 @@ class XlsxProjectWorkbookReader(
             throw XlsxImportException("Workbook XML is malformed or unsupported: " + (error.message ?: "parse error"))
         }
     }
+    private fun rejectDocumentTypeDeclaration(bytes: ByteArray) {
+        val marker = "<!DOCTYPE".toByteArray(StandardCharsets.US_ASCII)
+        if (bytes.size < marker.size) return
+        for (start in 0..(bytes.size - marker.size)) {
+            var matches = true
+            for (offset in marker.indices) {
+                if (bytes[start + offset] != marker[offset]) {
+                    matches = false
+                    break
+                }
+            }
+            if (matches) {
+                throw XlsxImportException("Workbook XML document type declarations are not allowed.")
+            }
+        }
+    }
+
 }

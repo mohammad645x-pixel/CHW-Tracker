@@ -60,7 +60,14 @@ private data class WorkforceRow(
 )
 
 @Composable
-fun WorkforceScreen() {
+fun WorkforceScreen(projectId: Long?) {
+    if (projectId == null) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Select a project first", style = MaterialTheme.typography.titleLarge)
+            Text("Workforce, attendance and daily plans are kept separately for each project.")
+        }
+        return
+    }
     val context = LocalContext.current
     val dao = remember(context) { ChwDatabaseProvider.get(context).chwDao() }
     val scope = rememberCoroutineScope()
@@ -98,17 +105,17 @@ fun WorkforceScreen() {
     var reload by remember { mutableStateOf(0) }
     val today = remember { LocalDate.now().toString() }
 
-    LaunchedEffect(reload) {
+    LaunchedEffect(projectId, reload) {
         try {
-            teams = dao.getActiveTeams()
-            activeGroups = dao.getActiveWorkGroups()
-            teamMovementHistory = dao.getTeamMovementHistory(30)
-            assignmentMovementHistory = dao.getAssignmentMovementHistory(30)
+            teams = dao.getActiveTeamsForProject(projectId)
+            activeGroups = dao.getActiveWorkGroupsForProject(projectId)
+            teamMovementHistory = dao.getTeamMovementHistoryForProject(projectId, 30)
+            assignmentMovementHistory = dao.getAssignmentMovementHistoryForProject(projectId, 30)
             if (selectedTeamId == null || teams.none { it.id == selectedTeamId }) selectedTeamId = teams.firstOrNull()?.id
-            val attendance = dao.getAttendanceForDate(today).associateBy { it.workerId }
-            workers = dao.getActiveWorkers().map { worker ->
-                val membership = dao.getPrimaryMembership(worker.id)
-                val assignment = dao.getActiveAssignment(worker.id)
+            val attendance = dao.getAttendanceForProjectDate(projectId, today).associateBy { it.workerId }
+            workers = dao.getActiveWorkersForProject(projectId).map { worker ->
+                val membership = dao.getPrimaryMembershipForProject(worker.id, projectId)
+                val assignment = dao.getActiveAssignmentForProject(worker.id, projectId)
                 WorkforceRow(worker, teams.firstOrNull { it.id == membership?.teamId }?.name ?: "No primary team", membership?.teamId, attendance[worker.id]?.status, assignment != null, assignment)
             }
             error = null
@@ -147,7 +154,7 @@ fun WorkforceScreen() {
                 Button(enabled = !busy && teamName.isNotBlank(), onClick = {
                     scope.launch {
                         busy = true
-                        try { dao.createTeam(teamName, System.currentTimeMillis()); teamName = ""; reload++ }
+                        try { dao.createTeamForProject(projectId, teamName, System.currentTimeMillis()); teamName = ""; reload++ }
                         catch (e: Exception) { error = e.message ?: "Could not create team" }
                         finally { busy = false }
                     }
@@ -304,7 +311,7 @@ fun WorkforceScreen() {
                         Button(enabled = !busy && row.attendance != AttendanceStatus.PRESENT, onClick = {
                             scope.launch {
                                 busy = true
-                                try { dao.recordAttendance(row.worker.id, today, AttendanceStatus.PRESENT, System.currentTimeMillis()); reload++ }
+                                try { dao.recordAttendanceForProject(projectId, row.worker.id, today, AttendanceStatus.PRESENT, System.currentTimeMillis()); reload++ }
                                 catch (e: Exception) { error = e.message ?: "Could not record attendance" }
                                 finally { busy = false }
                             }
@@ -312,7 +319,7 @@ fun WorkforceScreen() {
                         OutlinedButton(enabled = !busy && row.attendance != AttendanceStatus.ABSENT, onClick = {
                             scope.launch {
                                 busy = true
-                                try { dao.recordAttendance(row.worker.id, today, AttendanceStatus.ABSENT, System.currentTimeMillis()); reload++ }
+                                try { dao.recordAttendanceForProject(projectId, row.worker.id, today, AttendanceStatus.ABSENT, System.currentTimeMillis()); reload++ }
                                 catch (e: Exception) { error = e.message ?: "Could not record attendance" }
                                 finally { busy = false }
                             }
@@ -599,7 +606,7 @@ private fun WorkGroupAssignmentPanel(
 
     LaunchedEffect(Unit) {
         try {
-            locations = dao.getAssignableLocations()
+            locations = dao.getAssignableLocationsForProject(projectId)
             if (selectedLocationId == null) selectedLocationId = locations.firstOrNull()?.id
         } catch (e: Exception) { error = e.message ?: "Unable to load work locations" }
     }
@@ -714,9 +721,9 @@ private fun DailyPlanningPanel(
         loading = true
         try {
             locations = dao.getAssignableLocations()
-            carryForwardStages = dao.getCarryForwardStages()
-            attendance = dao.getAttendanceForDate(planDate).associate { it.workerId to it.status }
-            plan = dao.getDailyPlan(planDate, kind)
+            carryForwardStages = dao.getCarryForwardStagesForProject(projectId)
+            attendance = dao.getAttendanceForProjectDate(projectId, planDate).associate { it.workerId to it.status }
+            plan = dao.getDailyPlan(projectId, planDate, kind)
             val existing = plan
             storedAssignments = if (existing == null) emptyList() else dao.getPlannedAssignments(existing.id)
             drafts = storedAssignments.map { assignment ->
@@ -785,7 +792,7 @@ private fun DailyPlanningPanel(
                         scope.launch {
                             loading = true
                             try {
-                                val original = checkNotNull(dao.getDailyPlan(planDate, PlanKind.ORIGINAL)) {
+                                val original = checkNotNull(dao.getDailyPlan(projectId, planDate, PlanKind.ORIGINAL)) {
                                     "Save the original plan for this date first"
                                 }
                                 val originalDrafts = dao.getPlannedAssignments(original.id).map { assignment ->
@@ -956,7 +963,7 @@ private fun DailyPlanningPanel(
                     scope.launch {
                         loading = true
                         try {
-                            dao.saveDailyPlanSnapshot(planDate, kind, drafts, System.currentTimeMillis())
+                            dao.saveDailyPlanSnapshot(projectId, planDate, kind, drafts, System.currentTimeMillis())
                             revision++
                             onSaved()
                         } catch (e: Exception) {
@@ -974,7 +981,7 @@ private fun DailyPlanningPanel(
                     scope.launch {
                         loading = true
                         try {
-                            dao.finalizeDailyPlan(planDate, kind, System.currentTimeMillis())
+                            dao.finalizeDailyPlan(projectId, planDate, kind, System.currentTimeMillis())
                             revision++
                         } catch (e: Exception) {
                             error = e.message ?: "Could not finalize plan"

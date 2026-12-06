@@ -194,6 +194,15 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
     fun updateTeam(item: TeamEntity) = mutate { id -> people.updateTeam(id, item) }
     fun updateWorker(item: WorkerEntity) = mutate { id -> people.updateWorker(id, item) }
 
+    fun deleteServiceLevel(id: Long) = mutate { projectId -> structure.deleteServiceLevel(projectId, id) }
+    fun deleteServiceZone(id: Long) = mutate { projectId -> structure.deleteServiceZone(projectId, id) }
+    fun deleteTower(id: Long) = mutate { projectId -> structure.deleteTower(projectId, id) }
+    fun deleteFloor(id: Long) = mutate { projectId -> structure.deleteFloor(projectId, id) }
+    fun deleteUnit(id: Long) = mutate { projectId -> structure.deleteUnit(projectId, id) }
+    fun deleteRoom(id: Long) = mutate { projectId -> structure.deleteRoom(projectId, id) }
+    fun deleteFcu(id: Long) = mutate { projectId -> structure.deleteUnitFcu(projectId, id) }
+    fun deleteServiceEquipment(id: Long) = mutate { projectId -> structure.deleteServiceEquipment(projectId, id) }
+
     fun dismissError() { _error.value = null }
 
     override fun onCleared() {

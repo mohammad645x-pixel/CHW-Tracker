@@ -31,7 +31,7 @@ class XlsxProjectWorkbookTemplateWriter {
             listOf("Key", "Value"),
             listOf("TemplateVersion", "1"),
             listOf("WorkbookPurpose", "CHW Tracker Project Import"),
-            listOf("Notes", "Fill the Project row. Keep baseline structure. Add real Units, UnitFCUs and ServiceEquipment only.")
+            listOf("Notes", "Fill the Project row. Service levels and Parts are editable: add or remove rows to match the project. UnitType must be APARTMENT or TOWNHOUSE; UnitCode is the unit name/code.")
         )
         val project = listOf(
             listOf("ProjectCode", "ProjectName", "Description"),
@@ -41,14 +41,14 @@ class XlsxProjectWorkbookTemplateWriter {
             listOf("ServiceLevelCode", "ServiceLevelName"),
             listOf("GF", "Ground Floor"),
             listOf("P01", "Podium 01"),
-            listOf("P02", "Podium 02")
+            listOf("P02", "Podium 02"),
+            listOf("RT", "Roof")
         )
         val zones = mutableListOf(listOf("ServiceLevelCode", "ZoneCode", "ZoneName"))
-        listOf("GF", "P01", "P02").forEach { level ->
-            (1..15).forEach { part ->
-                val code = "Part %02d".format(part)
-                zones += listOf(level, code, code)
-            }
+        // One editable example Part per level. Import validation accepts a different
+        // number of Parts for each level; operators add/remove rows to match site data.
+        listOf("GF", "P01", "P02", "RT").forEach { level ->
+            zones += listOf(level, "Part 01", "Part 01")
         }
         val towers = mutableListOf(listOf("TowerCode", "TowerName"))
         val floors = mutableListOf(listOf("TowerCode", "FloorNumber", "FloorName"))

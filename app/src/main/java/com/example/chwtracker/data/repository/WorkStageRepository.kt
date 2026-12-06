@@ -1,0 +1,168 @@
+package com.example.chwtracker.data.repository
+
+import androidx.room.withTransaction
+import com.example.chwtracker.data.local.ChwAppDatabase
+import com.example.chwtracker.data.local.entity.ActivityLogEntity
+import com.example.chwtracker.data.local.entity.WorkStageEntity
+
+/**
+ * Transactional entry point for stage workflow mutations.
+ * Callers must use this repository instead of writing stage/consultant status directly.
+ */
+class WorkStageRepository(
+    private val database: ChwAppDatabase
+) {
+    private val stages get() = database.workStageDao()
+    private val structure get() = database.structureDao()
+    private val logs get() = database.activityLogDao()
+
+    suspend fun reopenCompletedStage(
+        projectId: Long,
+        stageId: Long,
+        nowMillis: Long
+    ) {
+        database.withTransaction {
+            val stage = stages.getStage(projectId, stageId)
+                ?: throw IllegalArgumentException("Stage not found in the selected project")
+
+            require(stage.workStatus == STATUS_COMPLETED) {
+                "Only a completed stage can be reopened"
+            }
+
+            val updatedRows = stages.reopenStage(projectId, stageId, nowMillis)
+            check(updatedRows == 1) { "Stage changed before it could be reopened" }
+
+            logs.insertLog(
+                ActivityLogEntity(
+                    projectId = projectId,
+                    actionType = "STAGE_REOPEN",
+                    affectedEntityType = "WORK_STAGE",
+                    affectedEntityId = stage.id,
+                    affectedCode = stage.targetCode,
+                    details = "Reopened stage: ${stage.stageCode}",
+                    timestampMillis = nowMillis
+                )
+            )
+        }
+    }
+
+    /**
+     * Submits a stage to the consultant. Valve Package stages are rejected unless
+     * the Pipe Scope approval flag on the same project-scoped target is true.
+     */
+    suspend fun submitToConsultant(
+        projectId: Long,
+        stageId: Long,
+        nowMillis: Long
+    ) {
+        database.withTransaction {
+            val stage = stages.getStage(projectId, stageId)
+                ?: throw IllegalArgumentException("Stage not found in the selected project")
+
+            require(stage.consultantStatus != STATUS_SUBMITTED &&
+                stage.consultantStatus != STATUS_APPROVED) {
+                "Stage is already submitted or approved"
+            }
+
+            if (stage.stageCode in VALVE_PACKAGE_STAGE_CODES) {
+                val pipeScopeApproved = when (stage.targetType) {
+                    TARGET_UNIT_FCU ->
+                        structure.isFcuPipeScopeApproved(projectId, stage.targetId) == true
+                    TARGET_SERVICE_EQUIPMENT ->
+                        structure.isEquipmentPipeScopeApproved(projectId, stage.targetId) == true
+                    else -> false
+                }
+                check(pipeScopeApproved) {
+                    "Pipe Scope must be approved before submitting Valve Package"
+                }
+            }
+
+            val updatedRows = stages.updateConsultantStatus(
+                projectId = projectId,
+                stageId = stageId,
+                newConsultantStatus = STATUS_SUBMITTED,
+                nowMillis = nowMillis
+            )
+            check(updatedRows == 1) { "Stage could not be submitted" }
+
+            logs.insertLog(
+                ActivityLogEntity(
+                    projectId = projectId,
+                    actionType = "CONSULTANT_SUBMIT",
+                    affectedEntityType = "WORK_STAGE",
+                    affectedEntityId = stage.id,
+                    affectedCode = stage.targetCode,
+                    details = "Submitted stage: ${stage.stageCode}",
+                    timestampMillis = nowMillis
+                )
+            )
+        }
+    }
+
+    /**
+     * Records consultant approval of Pipe Scope and mirrors that approval onto
+     * the exact project-scoped target used by the Valve Package gate.
+     */
+    suspend fun approvePipeScope(
+        projectId: Long,
+        stageId: Long,
+        nowMillis: Long
+    ) {
+        database.withTransaction {
+            val stage = stages.getStage(projectId, stageId)
+                ?: throw IllegalArgumentException("Stage not found in the selected project")
+
+            require(stage.stageCode == PIPE_SCOPE_STAGE_CODE) {
+                "Only a Pipe Scope stage can approve Pipe Scope"
+            }
+            require(stage.consultantStatus == STATUS_SUBMITTED) {
+                "Pipe Scope must be submitted before it can be approved"
+            }
+
+            val approvedRows = when (stage.targetType) {
+                TARGET_UNIT_FCU ->
+                    structure.setFcuPipeScopeApproved(projectId, stage.targetId, true)
+                TARGET_SERVICE_EQUIPMENT ->
+                    structure.setEquipmentPipeScopeApproved(projectId, stage.targetId, true)
+                else -> 0
+            }
+            check(approvedRows == 1) {
+                "Pipe Scope target was not found in the selected project"
+            }
+
+            val updatedRows = stages.updateConsultantStatus(
+                projectId = projectId,
+                stageId = stageId,
+                newConsultantStatus = STATUS_APPROVED,
+                nowMillis = nowMillis
+            )
+            check(updatedRows == 1) { "Pipe Scope approval could not be saved" }
+
+            logs.insertLog(
+                ActivityLogEntity(
+                    projectId = projectId,
+                    actionType = "CONSULTANT_APPROVE",
+                    affectedEntityType = "WORK_STAGE",
+                    affectedEntityId = stage.id,
+                    affectedCode = stage.targetCode,
+                    details = "Approved Pipe Scope: ${stage.stageCode}",
+                    timestampMillis = nowMillis
+                )
+            )
+        }
+    }
+
+    companion object {
+        private const val STATUS_COMPLETED = "COMPLETED"
+        private const val STATUS_SUBMITTED = "SUBMITTED"
+        private const val STATUS_APPROVED = "APPROVED"
+        private const val PIPE_SCOPE_STAGE_CODE = "PIPE_SCOPE"
+        private const val TARGET_UNIT_FCU = "UNIT_FCU"
+        private const val TARGET_SERVICE_EQUIPMENT = "SERVICE_EQUIPMENT"
+
+        private val VALVE_PACKAGE_STAGE_CODES = setOf(
+            "VALVE_PACKAGE_INSTALLATION",
+            "VALVE_PACKAGE_PRESSURE_TEST"
+        )
+    }
+}

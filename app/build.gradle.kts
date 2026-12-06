@@ -4,6 +4,16 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp") version "2.0.21-1.0.28"
 }
+
+val stableKeystorePath = System.getenv("CHW_KEYSTORE_PATH")
+val stableKeystorePassword = System.getenv("CHW_KEYSTORE_PASSWORD")
+val stableKeyAlias = System.getenv("CHW_KEY_ALIAS")
+val stableKeyPassword = System.getenv("CHW_KEY_PASSWORD")
+val hasStableSigning = !stableKeystorePath.isNullOrBlank() &&
+    !stableKeystorePassword.isNullOrBlank() &&
+    !stableKeyAlias.isNullOrBlank() &&
+    !stableKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.example.chwtracker"
     compileSdk = 35
@@ -11,8 +21,25 @@ android {
         applicationId = "com.example.chwtracker"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-rebuild"
+        versionCode = 2
+        versionName = "1.0.1"
+    }
+    signingConfigs {
+        if (hasStableSigning) {
+            create("stableDebug") {
+                storeFile = file(requireNotNull(stableKeystorePath))
+                storePassword = requireNotNull(stableKeystorePassword)
+                keyAlias = requireNotNull(stableKeyAlias)
+                keyPassword = requireNotNull(stableKeyPassword)
+            }
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            if (hasStableSigning) {
+                signingConfig = signingConfigs.getByName("stableDebug")
+            }
+        }
     }
     buildFeatures { compose = true }
     compileOptions {

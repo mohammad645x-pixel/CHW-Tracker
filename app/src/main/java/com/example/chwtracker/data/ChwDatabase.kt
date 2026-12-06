@@ -838,7 +838,7 @@ abstract class ChwDao {
         LEFT JOIN unit_fcus uf ON uf.id = wi.fcuId
         INNER JOIN locations l ON l.id = CASE WHEN se.id IS NOT NULL THEN se.zoneLocationId ELSE wi.locationId END
         INNER JOIN site_areas sa ON sa.id = l.siteAreaId
-        WHERE sa.projectId = :projectId AND wse.status IN ('IN_PROGRESS', 'ON_HOLD') AND l.archivedAt IS NULL
+        WHERE sa.projectId = :projectId AND wse.status IN ('READY', 'IN_PROGRESS', 'ON_HOLD') AND l.archivedAt IS NULL
         ORDER BY wse.updatedAt DESC, l.displayName COLLATE NOCASE, scopeName COLLATE NOCASE, wse.stageKey COLLATE NOCASE
     """)
     abstract suspend fun getCarryForwardStagesForProject(projectId: Long): List<CarryForwardStageRow>

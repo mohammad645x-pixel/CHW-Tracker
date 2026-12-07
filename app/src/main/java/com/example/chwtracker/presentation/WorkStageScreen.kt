@@ -103,6 +103,12 @@ fun WorkStageScreen(
                                     TextButton(onClick = { onApprovePipeScope(stage.id) }) { Text("Approve Pipe Scope") }
                                 }
                             }
+                            if (canAssignWorkersToStage(stage.workStatus)) {
+                                Button(
+                                    onClick = { assignmentStage = stage; selectedWorkerIds = emptySet() },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Assign workers") }
+                            }
                             if (stage.stageCode.startsWith("VALVE_PACKAGE") &&
                                 stage.targetType in setOf("UNIT_FCU", "SERVICE_EQUIPMENT") &&
                                 !canSubmitValvePackage(stage.targetType, stage.targetId, fcus, equipment)) {

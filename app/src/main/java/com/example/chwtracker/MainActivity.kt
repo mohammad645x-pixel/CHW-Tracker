@@ -23,6 +23,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.chwtracker.data.local.ChwAppDatabase
 import com.example.chwtracker.data.local.entity.*
 import com.example.chwtracker.presentation.DashboardScreen
+import com.example.chwtracker.presentation.DailyAttendanceSection
 import com.example.chwtracker.presentation.DailyReportScreen
 import com.example.chwtracker.presentation.ProjectWorkspaceViewModel
 import com.example.chwtracker.presentation.WorkStageScreen
@@ -88,6 +89,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
     val teams by workspace.teams.collectAsState()
     val workers by workspace.workers.collectAsState()
     val assignments by workspace.assignments.collectAsState()
+    val attendance by workspace.attendance.collectAsState()
     val workStages by workspace.workStages.collectAsState()
     val error by workspace.error.collectAsState()
     val dashboard by workspace.dashboard.collectAsState()
@@ -198,6 +200,14 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                             OutlinedButton(onClick = { dialog = "assignment" },
                                 enabled = selectedId != null && workers.isNotEmpty(),
                                 modifier = Modifier.fillMaxWidth()) { Text("Assign worker to location") }
+                        }
+                        item {
+                            DailyAttendanceSection(
+                                workers = workers, attendance = attendance,
+                                onSetStatus = workspace::setAttendanceStatus,
+                                onMarkAllPresent = workspace::markAllPresent,
+                                onCopyYesterday = workspace::copyYesterdayAssignments
+                            )
                         }
                         item { SectionHeader("Teams (" + teams.size + ")") }
                         if (teams.isEmpty()) item { EmptyStateCard("No teams yet", "Create a team for this project.") }

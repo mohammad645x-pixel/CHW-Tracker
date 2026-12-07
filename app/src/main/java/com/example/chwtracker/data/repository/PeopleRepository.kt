@@ -149,6 +149,13 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         assignment.workStageId?.let {
             require(people.ownsWorkStage(projectId, it)) { "Work stage belongs to another project or does not exist" }
         }
+        require(database.attendanceDao().get(projectId, assignment.workerId, assignment.assignedDateCode)?.status !in setOf("ABSENT", "LEAVE")) {
+            "Worker is marked absent or on leave for ${assignment.assignedDateCode}"
+        }
+        val current = people.getActiveAssignmentForDate(projectId, assignment.workerId, assignment.assignedDateCode)
+        require(current == null) {
+            "Worker is already assigned to ${current?.locationCode}. Use Reassign/Move to transfer the worker."
+        }
         require(assignment.locationCode.isNotBlank() && assignment.assignedDateCode.isNotBlank()) {
             "Assignment location and date are required"
         }
@@ -156,6 +163,85 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         record(projectId, "WORKER_ASSIGN", "WORKER_ASSIGNMENT", id,
             assignment.locationCode, nowMillis, "Worker assignment created")
         id
+    }
+
+    /** Atomic multi-worker assignment through the single shared assignment table. */
+    suspend fun assignWorkersBulk(
+        projectId: Long, workerIds: List<Long>, teamId: Long?, category: String,
+        location: String, stageId: Long, stageTitle: String, dateCode: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int = database.withTransaction {
+        requireProject(projectId)
+        require(workerIds.isNotEmpty() && workerIds.distinct().size == workerIds.size) { "Select unique workers" }
+        require(category.isNotBlank() && location.isNotBlank() && dateCode.isNotBlank()) { "Assignment details are required" }
+        require(people.ownsWorkStage(projectId, stageId)) { "Work stage belongs to another project" }
+        teamId?.let { require(people.ownsTeam(projectId, it)) { "Team belongs to another project" } }
+        workerIds.forEach { workerId ->
+            require(people.ownsWorker(projectId, workerId)) { "Worker belongs to another project" }
+            require(database.attendanceDao().get(projectId, workerId, dateCode)?.status !in setOf("ABSENT", "LEAVE")) {
+                "A selected worker is absent or on leave"
+            }
+            val current = people.getActiveAssignmentForDate(projectId, workerId, dateCode)
+            require(current == null) {
+                "Worker $workerId is already assigned to ${current?.locationCode}; move explicitly first"
+            }
+        }
+        workerIds.forEach { workerId ->
+            val id = people.insertAssignment(WorkerAssignmentEntity(
+                projectId = projectId, workerId = workerId, teamId = teamId,
+                workCategory = category, locationCode = location.trim(), workStageId = stageId,
+                stageTitle = stageTitle, assignedDateCode = dateCode, status = "ACTIVE",
+                createdAtMillis = nowMillis
+            ))
+            record(projectId, "WORKER_ASSIGN", "WORKER_ASSIGNMENT", id, location.trim(), nowMillis,
+                "Assigned worker $workerId to $stageTitle")
+        }
+        workerIds.size
+    }
+
+    /** Explicitly moves an active same-day assignment, preserving its audit trail. */
+    suspend fun reassignWorker(
+        projectId: Long, workerId: Long, newAssignment: WorkerAssignmentEntity,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Long = database.withTransaction {
+        requireProject(projectId)
+        require(newAssignment.projectId == projectId && newAssignment.workerId == workerId)
+        require(people.ownsWorker(projectId, workerId)) { "Worker belongs to another project" }
+        require(newAssignment.workStageId == null || people.ownsWorkStage(projectId, newAssignment.workStageId)) {
+            "Target stage belongs to another project"
+        }
+        require(database.attendanceDao().get(projectId, workerId, newAssignment.assignedDateCode)?.status !in setOf("ABSENT", "LEAVE")) {
+            "Worker is absent or on leave"
+        }
+        val current = people.getActiveAssignmentForDate(projectId, workerId, newAssignment.assignedDateCode)
+        current?.let {
+            people.updateAssignment(it.copy(status = "REASSIGNED",
+                notes = listOf(it.notes, "Moved to ${newAssignment.locationCode}").filter(String::isNotBlank).joinToString(" • ")))
+        }
+        val id = people.insertAssignment(newAssignment.copy(id = 0, status = "ACTIVE", createdAtMillis = nowMillis))
+        record(projectId, "WORKER_REASSIGN", "WORKER_ASSIGNMENT", id, newAssignment.locationCode, nowMillis,
+            "Moved worker $workerId from ${current?.locationCode ?: "unassigned"} to ${newAssignment.locationCode}")
+        id
+    }
+
+    /** Yesterday's assignments are copied only for workers not marked ABSENT/LEAVE today. */
+    suspend fun copyYesterdayAssignments(
+        projectId: Long, yesterday: String, today: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int = database.withTransaction {
+        requireProject(projectId)
+        val records = people.observeAssignments(projectId).first()
+            .filter { it.assignedDateCode == yesterday && it.status == "ACTIVE" }
+        val eligible = records.filter { assignment ->
+            database.attendanceDao().get(projectId, assignment.workerId, today)?.status !in setOf("ABSENT", "LEAVE") &&
+                people.getActiveAssignmentForDate(projectId, assignment.workerId, today) == null
+        }
+        eligible.forEach { old ->
+            val id = people.insertAssignment(old.copy(id = 0, assignedDateCode = today, createdAtMillis = nowMillis))
+            record(projectId, "WORKER_ASSIGN", "WORKER_ASSIGNMENT", id, old.locationCode, nowMillis,
+                "Copied yesterday assignment for worker ${old.workerId}")
+        }
+        eligible.size
     }
 
     suspend fun updateAssignment(

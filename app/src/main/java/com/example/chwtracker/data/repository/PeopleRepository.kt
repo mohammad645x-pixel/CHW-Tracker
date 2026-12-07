@@ -179,7 +179,9 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         val destinationStage = database.workStageDao().getStage(projectId, stageId)
         require(destinationStage?.workCategory == category && destinationStage.targetCode == location) { "Assignment destination does not match the selected READY task" }
         require(people.ownsWorkStage(projectId, stageId)) { "Work stage belongs to another project" }
-        require(database.workStageDao().getStage(projectId, stageId)?.workStatus == "READY") { "Workers can only be assigned to a READY task" }
+        require(destinationStage?.workStatus in setOf("READY", "IN_PROGRESS")) {
+            "Workers can only be assigned to a READY or IN_PROGRESS task"
+        }
         teamId?.let { require(people.ownsTeam(projectId, it)) { "Team belongs to another project" } }
         workerIds.forEach { workerId ->
             require(people.getWorker(projectId, workerId)?.isActive == true) { "Worker is inactive or belongs to another project" }
@@ -217,8 +219,10 @@ class PeopleRepository(private val database: ChwAppDatabase) {
             "Select a READY task in the current project"
         }
         val destinationStage = database.workStageDao().getStage(projectId, newAssignment.workStageId)
-        require(destinationStage?.workStatus == "READY" && destinationStage.workCategory == newAssignment.workCategory && destinationStage.targetCode == newAssignment.locationCode) {
-            "Worker can only be moved to a READY task in the same work category"
+        require(destinationStage?.workStatus in setOf("READY", "IN_PROGRESS") &&
+            destinationStage.workCategory == newAssignment.workCategory &&
+            destinationStage.targetCode == newAssignment.locationCode) {
+            "Worker can only be moved to a READY or IN_PROGRESS task in the same work category"
         }
         require(database.attendanceDao().get(projectId, workerId, newAssignment.assignedDateCode)?.status !in setOf("ABSENT", "LEAVE")) {
             "Worker is absent or on leave"

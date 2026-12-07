@@ -49,7 +49,7 @@ android {
         versionCode = 4
         versionName = "1.2.1-stage1"
         // GitHub Actions injects the immutable run number; local builds remain identifiable by versionCode.
-        buildConfigField("int", "BUILD_NUMBER", System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.toString() ?: "0")?.takeIf { it.isNotBlank() } ?: "LOCAL"}\"")
+        buildConfigField("int", "BUILD_NUMBER", System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.toString() ?: "0")
     }
     buildFeatures {
         compose = true

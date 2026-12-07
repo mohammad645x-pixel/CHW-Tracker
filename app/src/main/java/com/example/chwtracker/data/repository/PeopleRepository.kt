@@ -175,6 +175,8 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         requireProject(projectId)
         require(workerIds.isNotEmpty() && workerIds.distinct().size == workerIds.size) { "Select unique workers" }
         require(category.isNotBlank() && location.isNotBlank() && dateCode.isNotBlank()) { "Assignment details are required" }
+        val destinationStage = database.workStageDao().getStage(projectId, stageId)
+        require(destinationStage?.workCategory == category && destinationStage.targetCode == location) { "Assignment destination does not match the selected READY task" }
         require(people.ownsWorkStage(projectId, stageId)) { "Work stage belongs to another project" }
         require(database.workStageDao().getStage(projectId, stageId)?.workStatus == "READY") { "Workers can only be assigned to a READY task" }
         teamId?.let { require(people.ownsTeam(projectId, it)) { "Team belongs to another project" } }
@@ -209,8 +211,12 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         requireProject(projectId)
         require(newAssignment.projectId == projectId && newAssignment.workerId == workerId)
         require(people.ownsWorker(projectId, workerId)) { "Worker belongs to another project" }
-        require(newAssignment.workStageId == null || people.ownsWorkStage(projectId, newAssignment.workStageId)) {
-            "Target stage belongs to another project"
+        require(newAssignment.workStageId != null && people.ownsWorkStage(projectId, newAssignment.workStageId)) {
+            "Select a READY task in the current project"
+        }
+        val destinationStage = database.workStageDao().getStage(projectId, newAssignment.workStageId)
+        require(destinationStage?.workStatus == "READY" && destinationStage.workCategory == newAssignment.workCategory) {
+            "Worker can only be moved to a READY task in the same work category"
         }
         require(database.attendanceDao().get(projectId, workerId, newAssignment.assignedDateCode)?.status !in setOf("ABSENT", "LEAVE")) {
             "Worker is absent or on leave"

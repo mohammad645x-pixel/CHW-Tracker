@@ -25,8 +25,8 @@ fun DashboardScreen(snapshot: DashboardSnapshot) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Project overview", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(
-                if (BuildConfig.BUILD_NUMBER == "LOCAL") "v${BuildConfig.VERSION_NAME} • #${BuildConfig.VERSION_CODE}"
-                else "Build ${BuildConfig.BUILD_NUMBER} • v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})",
+                if (BuildConfig.BUILD_NUMBER > 0) "Build ${BuildConfig.BUILD_NUMBER} • v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})"
+                else "v${BuildConfig.VERSION_NAME} • #${BuildConfig.VERSION_CODE}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary
             )

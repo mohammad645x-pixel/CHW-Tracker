@@ -6,7 +6,7 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "worker_attendance",
-    indices = [Index(value = ["projectId", "workerId", "dateCode"], unique = true), Index(value = ["projectId", "dateCode", "status"])]
+    indices = [Index(value = ["projectId", "workerId", "dateCode"], unique = true), Index(value = ["workerId"]), Index(value = ["projectId", "dateCode", "status"])]
 )
 data class WorkerAttendanceEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

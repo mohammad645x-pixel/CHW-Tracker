@@ -142,8 +142,8 @@ class PeopleRepository(private val database: ChwAppDatabase) {
     ): Long = database.withTransaction {
         requireProject(projectId)
         require(assignment.id == 0L && assignment.projectId == projectId)
-        require(people.ownsWorker(projectId, assignment.workerId)) {
-            "Worker belongs to another project or does not exist"
+        require(people.getWorker(projectId, assignment.workerId)?.isActive == true) {
+            "Worker is inactive or belongs to another project"
         }
         assignment.teamId?.let {
             require(people.ownsTeam(projectId, it)) { "Team belongs to another project or does not exist" }
@@ -182,7 +182,7 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         require(database.workStageDao().getStage(projectId, stageId)?.workStatus == "READY") { "Workers can only be assigned to a READY task" }
         teamId?.let { require(people.ownsTeam(projectId, it)) { "Team belongs to another project" } }
         workerIds.forEach { workerId ->
-            require(people.ownsWorker(projectId, workerId)) { "Worker belongs to another project" }
+            require(people.getWorker(projectId, workerId)?.isActive == true) { "Worker is inactive or belongs to another project" }
             require(database.attendanceDao().get(projectId, workerId, dateCode)?.status !in setOf("ABSENT", "LEAVE")) {
                 "A selected worker is absent or on leave"
             }
@@ -211,7 +211,8 @@ class PeopleRepository(private val database: ChwAppDatabase) {
     ): Long = database.withTransaction {
         requireProject(projectId)
         require(newAssignment.projectId == projectId && newAssignment.workerId == workerId)
-        require(people.ownsWorker(projectId, workerId)) { "Worker belongs to another project" }
+        require(people.getWorker(projectId, workerId)?.isActive == true) { "Worker is inactive or belongs to another project" }
+        require(newAssignment.locationCode.isNotBlank() && newAssignment.assignedDateCode.isNotBlank()) { "Move destination and date are required" }
         require(newAssignment.workStageId != null && people.ownsWorkStage(projectId, newAssignment.workStageId)) {
             "Select a READY task in the current project"
         }
@@ -241,8 +242,9 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         requireProject(projectId)
         val records = people.observeAssignments(projectId).first()
             .filter { it.assignedDateCode == yesterday && it.status == "ACTIVE" }
-        val eligible = records.filter { assignment ->
-            database.attendanceDao().get(projectId, assignment.workerId, today)?.status !in setOf("ABSENT", "LEAVE") &&
+        val eligible = records.distinctBy { it.workerId }.filter { assignment ->
+            people.getWorker(projectId, assignment.workerId)?.isActive == true &&
+                database.attendanceDao().get(projectId, assignment.workerId, today)?.status !in setOf("ABSENT", "LEAVE") &&
                 people.getActiveAssignmentForDate(projectId, assignment.workerId, today) == null
         }
         eligible.forEach { old ->
@@ -263,6 +265,10 @@ class PeopleRepository(private val database: ChwAppDatabase) {
             ?: throw IllegalArgumentException("Assignment not found")
         require(assignment.projectId == projectId && assignment.id == existing.id) {
             "Assignment belongs to another project or does not exist"
+        }
+        require(existing.status != "ACTIVE" || assignment.status != "ACTIVE" ||
+            (assignment.locationCode == existing.locationCode && assignment.assignedDateCode == existing.assignedDateCode)) {
+            "Use Reassign/Move to change an active worker's location or date"
         }
         require(people.ownsWorker(projectId, assignment.workerId)) {
             "Worker belongs to another project or does not exist"

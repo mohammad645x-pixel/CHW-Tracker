@@ -46,10 +46,17 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 3
-        versionName = "1.2.0-stage1"
+        versionCode = 4
+        versionName = "1.2.1-stage1"
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+    defaultConfig {
+        // GitHub Actions injects the immutable run number; local builds remain identifiable by versionCode.
+        buildConfigField("String", "BUILD_NUMBER", "\\"${System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() } ?: "LOCAL"}\\"")
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

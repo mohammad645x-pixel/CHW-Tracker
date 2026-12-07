@@ -304,6 +304,12 @@ interface PeopleDao {
     @Query("SELECT * FROM worker_assignments WHERE projectId = :projectId AND workerId = :workerId ORDER BY createdAtMillis DESC")
     suspend fun getAssignmentsForWorker(projectId: Long, workerId: Long): List<WorkerAssignmentEntity>
 
+    @Query("SELECT * FROM worker_assignments WHERE projectId = :projectId AND workerId = :workerId AND assignedDateCode = :dateCode AND status = 'ACTIVE' LIMIT 1")
+    suspend fun getActiveAssignmentForDate(projectId: Long, workerId: Long, dateCode: String): WorkerAssignmentEntity?
+
+    @Query("UPDATE worker_assignments SET status = 'COMPLETED' WHERE projectId = :projectId AND workStageId = :stageId AND status = 'ACTIVE'")
+    suspend fun completeAssignmentsForStage(projectId: Long, stageId: Long): Int
+
     @Query("SELECT * FROM worker_assignments WHERE projectId = :projectId ORDER BY createdAtMillis DESC")
     fun observeAssignments(projectId: Long): Flow<List<WorkerAssignmentEntity>>
 

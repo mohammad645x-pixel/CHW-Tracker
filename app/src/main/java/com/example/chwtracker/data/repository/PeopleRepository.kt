@@ -68,6 +68,54 @@ class PeopleRepository(private val database: ChwAppDatabase) {
             id
         }
 
+    /** Adds a validated worker batch atomically and writes one project-scoped audit event. */
+    suspend fun addWorkersBulk(
+        projectId: Long,
+        names: List<String>,
+        tradeRole: String,
+        teamId: Long? = null,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int = database.withTransaction {
+        requireProject(projectId)
+        val normalizedNames = names.map(String::trim).filter(String::isNotEmpty)
+        require(normalizedNames.isNotEmpty()) { "Enter at least one worker name" }
+        require(tradeRole.isNotBlank()) { "Worker role is required" }
+        require(normalizedNames.size == normalizedNames.distinctBy { it.lowercase() }.size) {
+            "The pasted list contains duplicate worker names"
+        }
+        val existingNames = people.findExistingWorkerNames(projectId, normalizedNames)
+        require(existingNames.isEmpty()) {
+            "These workers already exist in this project: ${existingNames.joinToString()}"
+        }
+        teamId?.let {
+            require(people.ownsTeam(projectId, it)) { "Team belongs to another project or does not exist" }
+        }
+        val now = nowMillis
+        normalizedNames.forEach { name ->
+            people.insertWorker(
+                WorkerEntity(
+                    projectId = projectId,
+                    teamId = teamId,
+                    fullName = name,
+                    tradeRole = tradeRole.trim(),
+                    createdAtMillis = now
+                )
+            )
+        }
+        logs.insertLog(
+            ActivityLogEntity(
+                projectId = projectId,
+                actionType = "WORKERS_BULK_ADD",
+                affectedEntityType = "WORKER",
+                affectedEntityId = null,
+                affectedCode = "${normalizedNames.size} workers",
+                details = "Bulk added ${normalizedNames.size} workers; role: ${tradeRole.trim()}",
+                timestampMillis = nowMillis
+            )
+        )
+        normalizedNames.size
+    }
+
     suspend fun updateWorker(projectId: Long, worker: WorkerEntity, nowMillis: Long = System.currentTimeMillis()) =
         database.withTransaction {
             requireProject(projectId)

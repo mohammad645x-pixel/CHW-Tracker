@@ -2,6 +2,7 @@ package com.example.chwtracker.data.repository
 
 import com.example.chwtracker.data.local.entity.*
 import com.example.chwtracker.presentation.DailyReportData
+import com.example.chwtracker.presentation.DailyReportAssignment
 import com.example.chwtracker.presentation.DashboardSnapshot
 import com.example.chwtracker.presentation.DashboardStats
 import kotlinx.coroutines.flow.combine
@@ -106,12 +107,26 @@ class DashboardRepository(
         val logs = activityLogs.observeAll(projectId).first().filter {
             it.timestampMillis >= dayStartMillis && it.timestampMillis < nextDayStartMillis
         }
+        val workers = people.observeWorkers(projectId).first().associateBy { it.id }
+        val attendanceByWorker = people.observeAttendance(projectId, reportDate).first().associate { it.workerId to it.status }
+        val dailyAssignments = people.observeAssignments(projectId).first()
+            .filter { it.assignedDateCode == reportDate && it.status == "ACTIVE" }
+            .filter { assignment ->
+                workers[assignment.workerId]?.isActive == true &&
+                    attendanceByWorker[assignment.workerId] !in setOf("ABSENT", "LEAVE")
+            }
+            .mapNotNull { assignment ->
+                workers[assignment.workerId]?.let { worker ->
+                    DailyReportAssignment(worker.fullName, worker.tradeRole, assignment.locationCode, assignment.stageTitle)
+                }
+            }
         return DailyReportData(
             project = project,
             stats = snapshot.stats,
             activity = logs,
             reportDate = reportDate,
-            generatedAtMillis = generatedAtMillis
+            generatedAtMillis = generatedAtMillis,
+            workerAssignments = dailyAssignments
         )
     }
 }

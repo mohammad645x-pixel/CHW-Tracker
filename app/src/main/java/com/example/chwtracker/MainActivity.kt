@@ -511,7 +511,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
             "unit" -> floors.map { it.id to (it.floorCode + " — " + it.floorName) }
             "room", "fcu" -> units.map { it.id to (it.unitCode + " — " + it.unitType) }
             "equipment" -> zones.map { it.id to (it.zoneCode + " — " + it.zoneName) }
-            else -> workers.map { it.id to it.fullName }
+            else -> workers.filter { worker -> attendance.none { it.workerId == worker.id && it.status in setOf("ABSENT", "LEAVE") } }.map { it.id to it.fullName }
         }
         val relationshipFields = when (dialog) {
             "zone" -> listOf("Zone code", "Zone name")
@@ -788,7 +788,7 @@ private fun InfoCard(title: String, count: Int, detail: String) {
 @Composable
 private fun DataCard(
     title: String, subtitle: String, detail: String,
-    onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null
+    onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, onMove: (() -> Unit)? = null
 ) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -796,13 +796,14 @@ private fun DataCard(
             Text(subtitle, style = MaterialTheme.typography.bodyMedium)
             Text(detail, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (onEdit != null || onDelete != null) {
+            if (onEdit != null || onDelete != null || onMove != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     if (onEdit != null) TextButton(onClick = onEdit) {
                         Icon(Icons.Default.Edit, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text("Edit")
                     }
+                    if (onMove != null) TextButton(onClick = onMove) { Text("Move") }
                     if (onDelete != null) TextButton(onClick = onDelete) {
                         Icon(Icons.Default.Delete, contentDescription = null,
                             tint = MaterialTheme.colorScheme.error)

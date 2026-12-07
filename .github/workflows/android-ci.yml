@@ -54,6 +54,21 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          emulator-port: 5554
+          channel: stable
+          force-avd-creation: true
+          wipe-data: true
+          disable-animations: true
+          emulator-options: >-
+            -no-window
+            -gpu swiftshader_indirect
+            -noaudio
+            -no-boot-anim
+            -camera-back none
+            -camera-front none
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
           script: gradle --no-daemon connectedDebugAndroidTest
 
       - name: Upload debug APK

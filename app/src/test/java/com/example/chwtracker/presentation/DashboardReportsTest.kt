@@ -92,6 +92,7 @@ class DashboardReportsTest {
             projectId = alphaId, teamId = teamId, fullName = "Worker Alpha",
             tradeRole = "Pipe Fitter", createdAtMillis = 1_200L
         ))
+        AttendanceRepository(database).setStatus(alphaId, workerId, "2026-12-07", "PRESENT", 1_250L)
         people.assignWorker(alphaId, WorkerAssignmentEntity(
             projectId = alphaId, workerId = workerId, teamId = teamId,
             workCategory = "SERVICE", locationCode = "GF-Z01",

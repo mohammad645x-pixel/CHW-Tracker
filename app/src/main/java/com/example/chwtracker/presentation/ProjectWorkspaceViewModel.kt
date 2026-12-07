@@ -16,7 +16,10 @@ import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -275,26 +278,30 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase, context: Context) : Vi
         if (_isGeneratingReport.value) return
         viewModelScope.launch {
             _isGeneratingReport.value = true
-            runCatching {
-                val today = LocalDate.now()
-                val zone = ZoneId.systemDefault()
-                val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
-                val nextStart = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                val generatedAt = System.currentTimeMillis()
-                val reportDate = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
-                val data = dashboardRepository.loadDailyReport(
-                    projectId, start, nextStart, reportDate, generatedAt
-                )
-                DailyPdfReportGenerator.generate(data, File(appContext.filesDir, "reports"))
-            }.onSuccess { file ->
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    val today = LocalDate.now()
+                    val zone = ZoneId.systemDefault()
+                    val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
+                    val nextStart = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                    val generatedAt = System.currentTimeMillis()
+                    val reportDate = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                    val data = dashboardRepository.loadDailyReport(
+                        projectId, start, nextStart, reportDate, generatedAt
+                    )
+                    DailyPdfReportGenerator.generate(data, File(appContext.filesDir, "reports"))
+                }
                 if (_selectedProjectId.value == projectId) {
                     _reportFilePath.value = file.absolutePath
                     _error.value = null
                 }
-            }.onFailure { failure ->
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
                 _error.value = failure.message ?: "Could not generate the daily PDF report"
+            } finally {
+                _isGeneratingReport.value = false
             }
-            _isGeneratingReport.value = false
         }
     }
 

@@ -7,6 +7,7 @@ import com.example.chwtracker.data.local.entity.*
 import com.example.chwtracker.data.repository.PeopleRepository
 import com.example.chwtracker.data.repository.ProjectRepository
 import com.example.chwtracker.data.repository.StructureRepository
+import com.example.chwtracker.data.repository.WorkStageRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
     private val projects = ProjectRepository(database)
     private val structure = StructureRepository(database)
     private val people = PeopleRepository(database)
+    private val work = WorkStageRepository(database)
 
     private val _projects = MutableStateFlow<List<ProjectEntity>>(emptyList())
     val projectList: StateFlow<List<ProjectEntity>> = _projects.asStateFlow()
@@ -50,6 +52,8 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
     val workers: StateFlow<List<WorkerEntity>> = _workers.asStateFlow()
     private val _assignments = MutableStateFlow<List<WorkerAssignmentEntity>>(emptyList())
     val assignments: StateFlow<List<WorkerAssignmentEntity>> = _assignments.asStateFlow()
+    private val _workStages = MutableStateFlow<List<WorkStageEntity>>(emptyList())
+    val workStages: StateFlow<List<WorkStageEntity>> = _workStages.asStateFlow()
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
@@ -77,6 +81,7 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
         observers += viewModelScope.launch { people.observeTeams(projectId).collect { _teams.value = it } }
         observers += viewModelScope.launch { people.observeWorkers(projectId).collect { _workers.value = it } }
         observers += viewModelScope.launch { people.observeAssignments(projectId).collect { _assignments.value = it } }
+        observers += viewModelScope.launch { work.observeStages(projectId).collect { _workStages.value = it } }
     }
 
     private fun clearProjectData() {
@@ -91,6 +96,7 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
         _teams.value = emptyList()
         _workers.value = emptyList()
         _assignments.value = emptyList()
+        _workStages.value = emptyList()
     }
 
     private fun mutate(block: suspend (Long) -> Unit) {
@@ -105,13 +111,13 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
         }
     }
 
-    fun createProject(code: String, name: String) {
+    fun createProject(code: String, name: String, category: String = "RESIDENTIAL") {
         viewModelScope.launch {
             runCatching {
                 require(code.isNotBlank() && name.isNotBlank()) { "Project code and name are required" }
                 projects.create(
                     ProjectEntity(
-                        projectCode = code.trim(), projectName = name.trim(),
+                        projectCode = code.trim(), projectName = name.trim(), projectCategory = category.trim().uppercase(),
                         createdAtMillis = System.currentTimeMillis(),
                         updatedAtMillis = System.currentTimeMillis()
                     )
@@ -152,6 +158,26 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
         structure.addServiceEquipment(id, ServiceEquipmentEntity(projectId = id, serviceZoneId = zoneId,
             equipmentCode = code.trim(), equipmentType = type.trim(), description = description.trim()))
     }
+
+
+    fun createWorkStage(targetType: String, targetId: Long, targetCode: String, stageCode: String, stageTitle: String, stageOrder: Int) = mutate { id ->
+        val category = projects.observeProjects() // project category is validated again inside repository transaction
+        val active = _projects.value.firstOrNull { it.id == id }
+            ?: throw IllegalStateException("Selected project is no longer available")
+        work.createStage(WorkStageEntity(
+            projectId = id, workCategory = active.projectCategory, targetType = targetType,
+            targetId = targetId, targetCode = targetCode, stageOrder = stageOrder,
+            stageCode = stageCode.trim().uppercase(), stageTitle = stageTitle.trim(),
+            updatedAtMillis = System.currentTimeMillis()
+        ))
+    }
+
+    fun transitionWorkStage(stageId: Long, newStatus: String) = mutate { id ->
+        work.transitionStage(id, stageId, newStatus)
+    }
+    fun reopenWorkStage(stageId: Long) = mutate { id -> work.reopenCompletedStage(id, stageId, System.currentTimeMillis()) }
+    fun submitWorkStage(stageId: Long) = mutate { id -> work.submitToConsultant(id, stageId, System.currentTimeMillis()) }
+    fun approvePipeScope(stageId: Long) = mutate { id -> work.approvePipeScope(id, stageId, System.currentTimeMillis()) }
 
     fun addTeam(name: String, foreman: String = "", specialty: String = "") = mutate { id ->
         people.addTeam(id, TeamEntity(projectId = id, teamName = name.trim(),

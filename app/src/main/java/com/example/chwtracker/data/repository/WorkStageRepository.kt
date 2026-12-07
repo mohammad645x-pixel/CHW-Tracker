@@ -47,6 +47,18 @@ class WorkStageRepository(
                 ?: throw IllegalArgumentException("Invalid stage transition: ${stage.workStatus} -> $newStatus")
             val changed = stages.transitionStageStatus(projectId, stageId, stage.workStatus, newStatus, nowMillis)
             check(changed == 1) { "Stage changed before the transition could be saved" }
+            if (newStatus == STATUS_COMPLETED) {
+                val released = database.peopleDao().completeAssignmentsForStage(projectId, stageId)
+                if (released > 0) {
+                    logs.insertLog(ActivityLogEntity(
+                        projectId = projectId, actionType = "WORKERS_RELEASED",
+                        affectedEntityType = "WORK_STAGE", affectedEntityId = stage.id,
+                        affectedCode = stage.targetCode,
+                        details = "Released $released active worker assignments after stage completion",
+                        timestampMillis = nowMillis
+                    ))
+                }
+            }
             logs.insertLog(ActivityLogEntity(
                 projectId = projectId, actionType = action, affectedEntityType = "WORK_STAGE",
                 affectedEntityId = stage.id, affectedCode = stage.targetCode,

@@ -5,7 +5,6 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
-import java.io.File
 
 internal object HistoricalMigrationFixture {
     private val context: Context
@@ -20,7 +19,7 @@ internal object HistoricalMigrationFixture {
             .name(databaseName)
             .callback(object : SupportSQLiteOpenHelper.Callback(version) {
                 override fun onCreate(db: SupportSQLiteDatabase) {
-                    sql.split(';').map(String::trim).filter(String::isNotEmpty).forEach(db::execSQL)
+                    sql.split(';').map(String::trim).filter(String::isNotEmpty).forEach { statement -> db.execSQL(statement) }
                 }
                 override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
                     error("Historical fixture must not upgrade itself")

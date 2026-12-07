@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.chwtracker.data.local.ChwAppDatabase
 import com.example.chwtracker.data.local.entity.*
+import com.example.chwtracker.data.repository.AttendanceRepository
 import com.example.chwtracker.data.repository.ActivityLogRepository
 import com.example.chwtracker.data.repository.DashboardRepository
 import com.example.chwtracker.data.repository.PeopleRepository
@@ -34,6 +35,7 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase, context: Context) : Vi
     private val projects = ProjectRepository(database)
     private val structure = StructureRepository(database)
     private val people = PeopleRepository(database)
+    private val attendanceRepository = AttendanceRepository(database)
     private val work = WorkStageRepository(database)
     private val dashboardRepository = DashboardRepository(projects, structure, people, work, ActivityLogRepository(database))
 
@@ -65,6 +67,8 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase, context: Context) : Vi
     val workers: StateFlow<List<WorkerEntity>> = _workers.asStateFlow()
     private val _assignments = MutableStateFlow<List<WorkerAssignmentEntity>>(emptyList())
     val assignments: StateFlow<List<WorkerAssignmentEntity>> = _assignments.asStateFlow()
+    private val _attendance = MutableStateFlow<List<WorkerAttendanceEntity>>(emptyList())
+    val attendance: StateFlow<List<WorkerAttendanceEntity>> = _attendance.asStateFlow()
     private val _workStages = MutableStateFlow<List<WorkStageEntity>>(emptyList())
     val workStages: StateFlow<List<WorkStageEntity>> = _workStages.asStateFlow()
     private val _dashboard = MutableStateFlow(DashboardSnapshot.empty(0L))
@@ -107,6 +111,8 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase, context: Context) : Vi
         observers += viewModelScope.launch { people.observeTeams(projectId).collect { _teams.value = it } }
         observers += viewModelScope.launch { people.observeWorkers(projectId).collect { _workers.value = it } }
         observers += viewModelScope.launch { people.observeAssignments(projectId).collect { _assignments.value = it } }
+        val attendanceDate = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+        observers += viewModelScope.launch { attendanceRepository.observe(projectId, attendanceDate).collect { _attendance.value = it } }
         observers += viewModelScope.launch { work.observeStages(projectId).collect { _workStages.value = it } }
     }
 
@@ -122,6 +128,7 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase, context: Context) : Vi
         _teams.value = emptyList()
         _workers.value = emptyList()
         _assignments.value = emptyList()
+        _attendance.value = emptyList()
         _workStages.value = emptyList()
     }
 
@@ -227,6 +234,34 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase, context: Context) : Vi
     }
     fun addWorkersBulk(names: List<String>, role: String, teamId: Long? = null) = mutate { id ->
         people.addWorkersBulk(id, names, role, teamId, System.currentTimeMillis())
+    }
+
+    fun setAttendanceStatus(workerId: Long, status: String) = mutate { id ->
+        attendanceRepository.setStatus(id, workerId, LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE), status)
+    }
+
+    fun markAllPresent() = mutate { id ->
+        attendanceRepository.markAllPresent(id, LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE))
+    }
+
+    fun assignWorkersBulk(workerIds: List<Long>, category: String, location: String, stageId: Long, stageTitle: String) = mutate { id ->
+        people.assignWorkersBulk(id, workerIds, null, category, location, stageId, stageTitle,
+            LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE))
+    }
+
+    fun reassignWorker(workerId: Long, category: String, location: String, stageId: Long?, stageTitle: String = "") = mutate { id ->
+        val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+        people.reassignWorker(id, workerId, WorkerAssignmentEntity(
+            projectId = id, workerId = workerId, workCategory = category, locationCode = location,
+            workStageId = stageId, stageTitle = stageTitle, assignedDateCode = today,
+            createdAtMillis = System.currentTimeMillis()
+        ))
+    }
+
+    fun copyYesterdayAssignments() = mutate { id ->
+        val today = LocalDate.now()
+        people.copyYesterdayAssignments(id, today.minusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE),
+            today.format(DateTimeFormatter.ISO_LOCAL_DATE))
     }
 
     fun assignWorker(

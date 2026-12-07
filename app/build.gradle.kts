@@ -46,8 +46,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 4
-        versionName = "1.2.1-stage1"
+        versionCode = 5
+        versionName = "1.2.2-stage1"
         // GitHub Actions injects the immutable run number; local builds remain identifiable by versionCode.
         buildConfigField("int", "BUILD_NUMBER", System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.toString() ?: "0")
     }

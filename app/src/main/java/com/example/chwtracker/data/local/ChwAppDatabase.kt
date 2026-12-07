@@ -71,6 +71,7 @@ abstract class ChwAppDatabase : RoomDatabase() {
                     FOREIGN KEY(workerId) REFERENCES workers(id) ON DELETE CASCADE
                 )""")
                 database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_worker_attendance_projectId_workerId_dateCode ON worker_attendance(projectId, workerId, dateCode)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_worker_attendance_workerId ON worker_attendance(workerId)")
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_worker_attendance_projectId_dateCode_status ON worker_attendance(projectId, dateCode, status)")
             }
         }

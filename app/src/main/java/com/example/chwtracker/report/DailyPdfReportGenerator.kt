@@ -47,6 +47,16 @@ object DailyPdfReportGenerator {
         add("Workers: ${data.stats.workers}")
         add("Assignments: ${data.stats.assignments}")
         add("")
+        add("DAILY WORKER ASSIGNMENTS")
+        if (data.workerAssignments.isEmpty()) {
+            add("No active worker assignments for present workers on this date.")
+        } else {
+            data.workerAssignments.forEach { assignment ->
+                add(assignment.workerName + " | " + assignment.tradeRole + " | " + assignment.locationCode)
+                if (assignment.stageTitle.isNotBlank()) add("  " + assignment.stageTitle)
+            }
+        }
+        add("")
         add("WORK PROGRESS")
         add("Total stages: ${data.stats.totalStages}")
         add("Completed: ${data.stats.completedStages}")
@@ -121,7 +131,7 @@ object DailyPdfReportGenerator {
                 }
                 val paint = when {
                     index == 0 -> title
-                    line in setOf("DAILY PROJECT REPORT", "PROJECT DETAILS", "PROJECT DASHBOARD", "WORK PROGRESS", "DAILY ACTIVITY LOG") -> heading
+                    line in setOf("DAILY PROJECT REPORT", "PROJECT DETAILS", "PROJECT DASHBOARD", "WORK PROGRESS", "DAILY WORKER ASSIGNMENTS", "DAILY ACTIVITY LOG") -> heading
                     else -> body
                 }
                 if (line.isBlank()) {

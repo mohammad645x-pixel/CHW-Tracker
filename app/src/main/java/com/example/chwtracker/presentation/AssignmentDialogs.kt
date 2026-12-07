@@ -1,6 +1,8 @@
 package com.example.chwtracker.presentation
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +24,7 @@ fun BulkAssignmentDialog(
     var stageId by remember(readyStages) { mutableStateOf(readyStages.firstOrNull()?.id) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
     var expanded by remember { mutableStateOf(false) }
+    var selectedTrade by remember { mutableStateOf("All") }
     val statuses = attendance.associate { it.workerId to it.status }
     val selectedStage = readyStages.firstOrNull { it.id == stageId }
     AlertDialog(
@@ -42,7 +45,16 @@ fun BulkAssignmentDialog(
                 }
                 Text("Absent and leave workers are excluded. Workers already assigned elsewhere must be moved explicitly.",
                     style = MaterialTheme.typography.bodySmall)
-                workers.filter { it.isActive && (statuses[it.id] ?: "PRESENT") == "PRESENT" }.forEach { worker ->
+                val presentWorkers = workers.filter { it.isActive && statuses[it.id] == "PRESENT" }
+                val trades = listOf("All") + presentWorkers.map { it.tradeRole.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    trades.forEach { trade ->
+                        FilterChip(selected = selectedTrade == trade, onClick = { selectedTrade = trade },
+                            label = { Text(trade) })
+                    }
+                }
+                presentWorkers.filter { selectedTrade == "All" || it.tradeRole.trim() == selectedTrade }.forEach { worker ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = worker.id in selectedIds, onCheckedChange = { checked ->
                             selectedIds = if (checked) selectedIds + worker.id else selectedIds - worker.id

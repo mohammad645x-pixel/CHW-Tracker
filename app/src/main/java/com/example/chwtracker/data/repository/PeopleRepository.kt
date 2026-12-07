@@ -216,10 +216,11 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         require(people.getWorker(projectId, workerId)?.isActive == true) { "Worker is inactive or belongs to another project" }
         require(newAssignment.locationCode.isNotBlank() && newAssignment.assignedDateCode.isNotBlank()) { "Move destination and date are required" }
         require(newAssignment.workStageId != null && people.ownsWorkStage(projectId, newAssignment.workStageId)) {
-            "Select a READY task in the current project"
+            "Select a READY or IN_PROGRESS task in the current project"
         }
         val destinationStage = database.workStageDao().getStage(projectId, newAssignment.workStageId)
-        require(destinationStage?.workStatus in setOf("READY", "IN_PROGRESS") &&
+        require(destinationStage != null &&
+            destinationStage.workStatus in setOf("READY", "IN_PROGRESS") &&
             destinationStage.workCategory == newAssignment.workCategory &&
             destinationStage.targetCode == newAssignment.locationCode) {
             "Worker can only be moved to a READY or IN_PROGRESS task in the same work category"

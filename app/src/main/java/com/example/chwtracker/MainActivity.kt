@@ -58,8 +58,8 @@ class MainActivity : ComponentActivity() {
 }
 
 private fun buildIdentityLabel(): String =
-    if (BuildConfig.BUILD_NUMBER == "LOCAL") "v${BuildConfig.VERSION_NAME} • #${BuildConfig.VERSION_CODE}"
-    else "Build ${BuildConfig.BUILD_NUMBER} • v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})"
+    if (BuildConfig.BUILD_NUMBER > 0) "Build ${BuildConfig.BUILD_NUMBER} • v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})"
+    else "v${BuildConfig.VERSION_NAME} • #${BuildConfig.VERSION_CODE}"
 
 private data class Destination(val title: String, val icon: ImageVector)
 private val destinations = listOf(

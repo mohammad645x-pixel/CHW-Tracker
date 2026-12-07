@@ -176,6 +176,7 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         require(workerIds.isNotEmpty() && workerIds.distinct().size == workerIds.size) { "Select unique workers" }
         require(category.isNotBlank() && location.isNotBlank() && dateCode.isNotBlank()) { "Assignment details are required" }
         require(people.ownsWorkStage(projectId, stageId)) { "Work stage belongs to another project" }
+        require(database.workStageDao().getStage(projectId, stageId)?.workStatus == "READY") { "Workers can only be assigned to a READY task" }
         teamId?.let { require(people.ownsTeam(projectId, it)) { "Team belongs to another project" } }
         workerIds.forEach { workerId ->
             require(people.ownsWorker(projectId, workerId)) { "Worker belongs to another project" }

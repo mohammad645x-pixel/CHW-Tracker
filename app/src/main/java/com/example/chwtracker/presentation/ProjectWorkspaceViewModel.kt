@@ -225,6 +225,10 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase, context: Context) : Vi
             fullName = name.trim(), tradeRole = role.trim(), phone = phone.trim(),
             createdAtMillis = System.currentTimeMillis()))
     }
+    fun addWorkersBulk(names: List<String>, role: String, teamId: Long? = null) = mutate { id ->
+        people.addWorkersBulk(id, names, role, teamId, System.currentTimeMillis())
+    }
+
     fun assignWorker(
         workerId: Long, teamId: Long?, category: String, location: String,
         stageId: Long?, stageTitle: String = "", dateCode: String

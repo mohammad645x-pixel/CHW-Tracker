@@ -8,7 +8,37 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+val ciKeystorePath = System.getenv("CHW_TRACKER_KEYSTORE_FILE")
+val ciKeystorePassword = System.getenv("CHW_TRACKER_KEYSTORE_PASSWORD")
+val ciKeyAlias = System.getenv("CHW_TRACKER_KEY_ALIAS")
+val ciKeyPassword = System.getenv("CHW_TRACKER_KEY_PASSWORD")
+val ciSigningConfigured = listOf(
+    ciKeystorePath,
+    ciKeystorePassword,
+    ciKeyAlias,
+    ciKeyPassword
+).all { !it.isNullOrBlank() }
+
 android {
+    signingConfigs {
+        if (ciSigningConfigured) {
+            create("ci") {
+                storeFile = file(ciKeystorePath!!)
+                storePassword = ciKeystorePassword!!
+                keyAlias = ciKeyAlias!!
+                keyPassword = ciKeyPassword!!
+            }
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            // Use the supplied stable key only when every required value exists.
+            // Local tests and unconfigured/fork builds retain Android's default debug key.
+            if (ciSigningConfigured) {
+                signingConfig = signingConfigs.getByName("ci")
+            }
+        }
+    }
     namespace = "com.example.chwtracker"
     compileSdk = 35
     defaultConfig {
@@ -16,8 +46,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 1
-        versionName = "1.0.0-rebuild"
+        versionCode = 2
+        versionName = "1.1.0-stage5"
     }
     buildFeatures { compose = true }
     compileOptions {

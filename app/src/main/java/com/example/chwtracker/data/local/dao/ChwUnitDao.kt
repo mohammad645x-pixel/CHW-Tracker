@@ -290,6 +290,9 @@ interface PeopleDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertWorker(worker: WorkerEntity): Long
 
+    @Query("SELECT fullName FROM workers WHERE projectId = :projectId AND fullName COLLATE NOCASE IN (:names)")
+    suspend fun findExistingWorkerNames(projectId: Long, names: List<String>): List<String>
+
     @Update
     suspend fun updateWorker(worker: WorkerEntity)
     @Query("DELETE FROM workers WHERE id = :id AND projectId = :projectId")

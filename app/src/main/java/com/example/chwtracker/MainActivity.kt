@@ -181,6 +181,8 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                                 onApprovePipeScope = workspace::approvePipeScope,
                                 workers = workers,
                                 attendance = attendance,
+                                assignments = assignments,
+                                onMoveWorker = { workerId, stage -> workspace.reassignWorker(workerId, stage.workCategory, stage.targetCode, stage.id, stage.stageTitle) },
                                 onAssignWorkers = { stage, ids -> workspace.assignWorkersBulk(ids, stage.workCategory, stage.targetCode, stage.id, stage.stageTitle) }
                             )
                         }
@@ -511,7 +513,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
             "unit" -> floors.map { it.id to (it.floorCode + " — " + it.floorName) }
             "room", "fcu" -> units.map { it.id to (it.unitCode + " — " + it.unitType) }
             "equipment" -> zones.map { it.id to (it.zoneCode + " — " + it.zoneName) }
-            else -> workers.filter { worker -> attendance.none { it.workerId == worker.id && it.status in setOf("ABSENT", "LEAVE") } }.map { it.id to it.fullName }
+            else -> workers.filter { worker -> attendance.any { it.workerId == worker.id && it.status == "PRESENT" } }.map { it.id to it.fullName }
         }
         val relationshipFields = when (dialog) {
             "zone" -> listOf("Zone code", "Zone name")

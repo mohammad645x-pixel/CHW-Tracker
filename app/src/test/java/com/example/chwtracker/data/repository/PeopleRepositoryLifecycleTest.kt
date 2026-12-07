@@ -136,6 +136,61 @@ class PeopleRepositoryLifecycleTest {
     }
 
     @Test
+    fun bulkAddCreatesWorkersAtomicallyWithOneAuditEventAndProjectIsolation() = runBlocking {
+        val added = repository.addWorkersBulk(
+            projectId = projectA,
+            names = listOf(" Ahmed Ali ", "Sara Hassan", "Omar Khaled"),
+            tradeRole = "Pipe Fitter",
+            nowMillis = 35L
+        )
+
+        assertEquals(3, added)
+        val workersA = repository.observeWorkers(projectA).first()
+        assertEquals(3, workersA.size)
+        assertEquals(setOf("Ahmed Ali", "Sara Hassan", "Omar Khaled"), workersA.map { it.fullName }.toSet())
+        assertTrue(workersA.all { it.tradeRole == "Pipe Fitter" })
+        assertTrue(repository.observeWorkers(projectB).first().isEmpty())
+
+        val logs = db.activityLogDao().observeAllLogs(projectA).first()
+        val bulkLog = logs.single { it.actionType == "WORKERS_BULK_ADD" }
+        assertEquals("WORKER", bulkLog.affectedEntityType)
+        assertEquals("3 workers", bulkLog.affectedCode)
+        assertEquals("Bulk added 3 workers; role: Pipe Fitter", bulkLog.details)
+        assertEquals(35L, bulkLog.timestampMillis)
+        assertFalse(db.activityLogDao().observeAllLogs(projectB).first().any {
+            it.actionType == "WORKERS_BULK_ADD"
+        })
+    }
+
+    @Test
+    fun bulkAddRejectsDuplicateNamesBeforeWritingAnyWorker() = runBlocking {
+        repository.addWorker(
+            projectA,
+            WorkerEntity(projectId = projectA, fullName = "Existing Worker",
+                tradeRole = "Welder", createdAtMillis = 36L),
+            36L
+        )
+
+        val attempts = listOf<suspend () -> Unit>(
+            { repository.addWorkersBulk(projectA, listOf("New Worker", "new worker"), "Welder", nowMillis = 37L) },
+            { repository.addWorkersBulk(projectA, listOf("Another Worker", " existing worker "), "Welder", nowMillis = 38L) },
+            { repository.addWorkersBulk(projectA, listOf("Valid Name"), " ", nowMillis = 39L) }
+        )
+        attempts.forEachIndexed { index, attempt ->
+            var rejected = false
+            try { attempt() } catch (_: IllegalArgumentException) { rejected = true }
+            assertTrue("Bulk validation $index must reject invalid input", rejected)
+        }
+
+        val saved = repository.observeWorkers(projectA).first()
+        assertEquals(1, saved.size)
+        assertEquals("Existing Worker", saved.single().fullName)
+        assertFalse(db.activityLogDao().observeAllLogs(projectA).first().any {
+            it.actionType == "WORKERS_BULK_ADD"
+        })
+    }
+
+    @Test
     fun peopleMutationsRejectForeignProjectRecords() = runBlocking {
         val teamB = repository.addTeam(projectB,
             TeamEntity(projectId = projectB, teamName = "Foreign Team"), 30L)

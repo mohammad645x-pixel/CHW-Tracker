@@ -56,7 +56,14 @@ abstract class ChwAppDatabase : RoomDatabase() {
     companion object {
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("ALTER TABLE projects ADD COLUMN projectCategory TEXT NOT NULL DEFAULT 'RESIDENTIAL'")
+                val columns = mutableSetOf<String>()
+                database.query("PRAGMA table_info(projects)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndexOrThrow("name")
+                    while (cursor.moveToNext()) columns += cursor.getString(nameColumn)
+                }
+                if ("projectCategory" !in columns) {
+                    database.execSQL("ALTER TABLE projects ADD COLUMN projectCategory TEXT NOT NULL DEFAULT 'RESIDENTIAL'")
+                }
                 database.execSQL("UPDATE projects SET projectCategory = 'SERVICE' WHERE EXISTS (SELECT 1 FROM service_zones z WHERE z.projectId = projects.id) OR EXISTS (SELECT 1 FROM service_equipment e WHERE e.projectId = projects.id)")
             }
         }

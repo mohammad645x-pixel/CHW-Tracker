@@ -43,7 +43,7 @@ import com.example.chwtracker.data.local.entity.WorkerEntity
         WorkerAssignmentEntity::class,
         ActivityLogEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class ChwAppDatabase : RoomDatabase() {
@@ -54,6 +54,13 @@ abstract class ChwAppDatabase : RoomDatabase() {
     abstract fun activityLogDao(): ActivityLogDao
 
     companion object {
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE projects ADD COLUMN projectCategory TEXT NOT NULL DEFAULT 'RESIDENTIAL'")
+                database.execSQL("UPDATE projects SET projectCategory = 'SERVICE' WHERE EXISTS (SELECT 1 FROM service_zones z WHERE z.projectId = projects.id) OR EXISTS (SELECT 1 FROM service_equipment e WHERE e.projectId = projects.id)")
+            }
+        }
+
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL(
@@ -98,7 +105,7 @@ abstract class ChwAppDatabase : RoomDatabase() {
                     ChwAppDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_3_4)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

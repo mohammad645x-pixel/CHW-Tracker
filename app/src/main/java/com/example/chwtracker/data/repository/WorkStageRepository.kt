@@ -16,6 +16,27 @@ class WorkStageRepository(
     private val structure get() = database.structureDao()
     private val logs get() = database.activityLogDao()
 
+    fun observeStages(projectId: Long) = stages.observeStagesByProject(projectId)
+
+    suspend fun createStage(stage: WorkStageEntity, nowMillis: Long = System.currentTimeMillis()): Long = database.withTransaction {
+        require(stage.projectId > 0L) { "Select a valid project before creating a stage" }
+        val project = database.projectDao().getProject(stage.projectId)
+            ?: throw IllegalArgumentException("Project not found")
+        require(project.projectCategory == stage.workCategory) {
+            "Stage category ${stage.workCategory} does not match active project category ${project.projectCategory}"
+        }
+        requireValidTarget(stage)
+        require(stage.stageCode.isNotBlank() && stage.stageTitle.isNotBlank()) { "Stage code and title are required" }
+        require(stage.stageOrder > 0) { "Stage order must be greater than zero" }
+        val id = stages.insertStage(stage.copy(updatedAtMillis = nowMillis))
+        logs.insertLog(ActivityLogEntity(
+            projectId = stage.projectId, actionType = "STAGE_CREATE", affectedEntityType = "WORK_STAGE",
+            affectedEntityId = id, affectedCode = stage.targetCode,
+            details = "Created ${stage.stageCode} for ${stage.targetType}:${stage.targetId}", timestampMillis = nowMillis
+        ))
+        id
+    }
+
 
     suspend fun transitionStage(projectId: Long, stageId: Long, newStatus: String, nowMillis: Long = System.currentTimeMillis()) {
         database.withTransaction {
@@ -176,6 +197,11 @@ class WorkStageRepository(
 
     private suspend fun requireValidTarget(stage: WorkStageEntity) {
         require(stage.targetId > 0L) { "Work stage target ID must be positive" }
+        val project = database.projectDao().getProject(stage.projectId)
+        require(project != null) { "Project not found" }
+        require(project.projectCategory == stage.workCategory) {
+            "Target category ${stage.workCategory} does not match project category ${project.projectCategory}"
+        }
         val valid = when (stage.targetType) {
             TARGET_UNIT_FCU -> stage.workCategory == CATEGORY_RESIDENTIAL && structure.ownsUnitFcu(stage.projectId, stage.targetId)
             TARGET_UNIT -> stage.workCategory == CATEGORY_RESIDENTIAL && structure.ownsUnit(stage.projectId, stage.targetId)

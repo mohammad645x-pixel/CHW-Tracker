@@ -15,13 +15,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.chwtracker.BuildConfig
 
 @Composable
 fun DashboardScreen(snapshot: DashboardSnapshot) {
     val project = snapshot.project
     val stats = snapshot.stats
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Project overview", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Project overview", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                if (BuildConfig.BUILD_NUMBER > 0) "Build ${BuildConfig.BUILD_NUMBER} • v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})"
+                else "v${BuildConfig.VERSION_NAME} • #${BuildConfig.VERSION_CODE}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
         Text(project?.projectCode ?: "No project selected", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (project == null) {
             SummaryCard("No active project", "Select or create a project to view its dashboard.")

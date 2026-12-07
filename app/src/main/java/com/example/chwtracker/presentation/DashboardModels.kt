@@ -38,10 +38,18 @@ data class DashboardSnapshot(
     }
 }
 
+data class DailyReportAssignment(
+    val workerName: String,
+    val tradeRole: String,
+    val locationCode: String,
+    val stageTitle: String
+)
+
 data class DailyReportData(
     val project: ProjectEntity,
     val stats: DashboardStats,
     val activity: List<ActivityLogEntity>,
     val reportDate: String,
-    val generatedAtMillis: Long
+    val generatedAtMillis: Long,
+    val workerAssignments: List<DailyReportAssignment> = emptyList()
 )

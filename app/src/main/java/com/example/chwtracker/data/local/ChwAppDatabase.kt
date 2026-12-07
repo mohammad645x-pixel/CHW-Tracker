@@ -6,11 +6,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.chwtracker.data.local.dao.AttendanceDao
 import com.example.chwtracker.data.local.dao.ActivityLogDao
 import com.example.chwtracker.data.local.dao.PeopleDao
 import com.example.chwtracker.data.local.dao.ProjectDao
 import com.example.chwtracker.data.local.dao.StructureDao
 import com.example.chwtracker.data.local.dao.WorkStageDao
+import com.example.chwtracker.data.local.entity.WorkerAttendanceEntity
 import com.example.chwtracker.data.local.entity.ActivityLogEntity
 import com.example.chwtracker.data.local.entity.FloorEntity
 import com.example.chwtracker.data.local.entity.ProjectEntity
@@ -41,9 +43,10 @@ import com.example.chwtracker.data.local.entity.WorkerEntity
         TeamEntity::class,
         WorkerEntity::class,
         WorkerAssignmentEntity::class,
-        ActivityLogEntity::class
+        ActivityLogEntity::class,
+        WorkerAttendanceEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class ChwAppDatabase : RoomDatabase() {
@@ -52,8 +55,27 @@ abstract class ChwAppDatabase : RoomDatabase() {
     abstract fun workStageDao(): WorkStageDao
     abstract fun peopleDao(): PeopleDao
     abstract fun activityLogDao(): ActivityLogDao
+    abstract fun attendanceDao(): AttendanceDao
 
     companion object {
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""CREATE TABLE IF NOT EXISTS worker_attendance (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    projectId INTEGER NOT NULL,
+                    workerId INTEGER NOT NULL,
+                    dateCode TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    updatedAtMillis INTEGER NOT NULL,
+                    FOREIGN KEY(projectId) REFERENCES projects(id) ON DELETE CASCADE,
+                    FOREIGN KEY(workerId) REFERENCES workers(id) ON DELETE CASCADE
+                )""")
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_worker_attendance_projectId_workerId_dateCode ON worker_attendance(projectId, workerId, dateCode)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_worker_attendance_workerId ON worker_attendance(workerId)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_worker_attendance_projectId_dateCode_status ON worker_attendance(projectId, dateCode, status)")
+            }
+        }
+
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 val columns = mutableSetOf<String>()
@@ -112,7 +134,7 @@ abstract class ChwAppDatabase : RoomDatabase() {
                     ChwAppDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { INSTANCE = it }
             }

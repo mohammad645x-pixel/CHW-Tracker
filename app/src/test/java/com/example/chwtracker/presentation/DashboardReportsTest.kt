@@ -12,8 +12,10 @@ import com.example.chwtracker.data.local.entity.ServiceEquipmentEntity
 import com.example.chwtracker.data.local.entity.TeamEntity
 import com.example.chwtracker.data.local.entity.WorkerEntity
 import com.example.chwtracker.data.local.entity.WorkerAssignmentEntity
+import com.example.chwtracker.data.local.entity.WorkerAttendanceEntity
 import com.example.chwtracker.data.local.entity.WorkStageEntity
 import com.example.chwtracker.data.repository.ActivityLogRepository
+import com.example.chwtracker.data.repository.AttendanceRepository
 import com.example.chwtracker.data.repository.DashboardRepository
 import com.example.chwtracker.data.repository.PeopleRepository
 import com.example.chwtracker.data.repository.ProjectRepository
@@ -91,6 +93,7 @@ class DashboardReportsTest {
             projectId = alphaId, teamId = teamId, fullName = "Worker Alpha",
             tradeRole = "Pipe Fitter", createdAtMillis = 1_200L
         ))
+        AttendanceRepository(database).setStatus(alphaId, workerId, "2026-12-07", "PRESENT", 1_250L)
         people.assignWorker(alphaId, WorkerAssignmentEntity(
             projectId = alphaId, workerId = workerId, teamId = teamId,
             workCategory = "SERVICE", locationCode = "GF-Z01",
@@ -163,6 +166,8 @@ class DashboardReportsTest {
         )
         assertEquals("Alpha Project", data.project.projectName)
         assertTrue(data.activity.isNotEmpty())
+        assertEquals(1, data.workerAssignments.size)
+        assertEquals("Worker Alpha", data.workerAssignments.single().workerName)
         assertTrue(data.activity.all { it.projectId == alphaId })
         assertFalse(data.activity.any { it.affectedCode == "BETA" })
 
@@ -177,6 +182,21 @@ class DashboardReportsTest {
         Unit // PDF byte generation is exercised on Android by instrumentation, not Robolectric.
     }
 
+    @Test
+    fun dailyPdfExcludesAbsentWorkersFromAssignmentSection() = runBlocking {
+        val workerId = people.observeWorkers(alphaId).first().single().id
+        database.attendanceDao().upsert(WorkerAttendanceEntity(
+            projectId = alphaId, workerId = workerId, dateCode = "2026-12-07",
+            status = "ABSENT", updatedAtMillis = 2_000L
+        ))
+        val data = dashboard.loadDailyReport(
+            projectId = alphaId, dayStartMillis = 1_000L, nextDayStartMillis = 2_500L,
+            reportDate = "2026-12-07", generatedAtMillis = 2_100L
+        )
+        assertTrue(data.workerAssignments.isEmpty())
+        val lines = DailyPdfReportGenerator.contentLines(data)
+        assertTrue(lines.contains("No active worker assignments for present workers on this date."))
+    }
     @Test
     fun emptyProjectReportHasZeroStructureAndOnlyProjectCreationActivity() = runBlocking {
         val emptyProjectId = projects.create(ProjectEntity(

@@ -23,6 +23,9 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.chwtracker.data.local.ChwAppDatabase
 import com.example.chwtracker.data.local.entity.*
 import com.example.chwtracker.presentation.DashboardScreen
+import com.example.chwtracker.presentation.BulkAssignmentDialog
+import com.example.chwtracker.presentation.MoveAssignmentDialog
+import com.example.chwtracker.presentation.DailyAttendanceSection
 import com.example.chwtracker.presentation.DailyReportScreen
 import com.example.chwtracker.presentation.ProjectWorkspaceViewModel
 import com.example.chwtracker.presentation.WorkStageScreen
@@ -54,6 +57,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun buildIdentityLabel(): String =
+    if (BuildConfig.BUILD_NUMBER > 0) "Build ${BuildConfig.BUILD_NUMBER} • v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})"
+    else "v${BuildConfig.VERSION_NAME} • #${BuildConfig.VERSION_CODE}"
+
 private data class Destination(val title: String, val icon: ImageVector)
 private val destinations = listOf(
     Destination("Dashboard", Icons.Default.Dashboard),
@@ -69,6 +76,8 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
     var selectedTab by remember { mutableIntStateOf(0) }
     var showProjectPicker by remember { mutableStateOf(false) }
     var showBulkWorkerDialog by remember { mutableStateOf(false) }
+    var showBulkAssignmentDialog by remember { mutableStateOf(false) }
+    var movingAssignment by remember { mutableStateOf<WorkerAssignmentEntity?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) }
     var editKind by remember { mutableStateOf<String?>(null) }
     var editId by remember { mutableLongStateOf(0L) }
@@ -88,6 +97,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
     val teams by workspace.teams.collectAsState()
     val workers by workspace.workers.collectAsState()
     val assignments by workspace.assignments.collectAsState()
+    val attendance by workspace.attendance.collectAsState()
     val workStages by workspace.workStages.collectAsState()
     val error by workspace.error.collectAsState()
     val dashboard by workspace.dashboard.collectAsState()
@@ -95,6 +105,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
     val isGeneratingReport by workspace.isGeneratingReport.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val activeProject = projects.firstOrNull { it.id == selectedId }
+    val readyStages = workStages.filter { it.workStatus == "READY" }
 
     LaunchedEffect(projects, selectedId) {
         if (selectedId == null && projects.isNotEmpty()) workspace.selectProject(projects.first().id)
@@ -114,6 +125,9 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                             Text(activeProject?.projectName ?: "Select or create a project",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(buildIdentityLabel(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary)
                         }
                     },
                     actions = {
@@ -171,7 +185,12 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                                 onTransition = workspace::transitionWorkStage,
                                 onReopen = workspace::reopenWorkStage,
                                 onSubmit = workspace::submitWorkStage,
-                                onApprovePipeScope = workspace::approvePipeScope
+                                onApprovePipeScope = workspace::approvePipeScope,
+                                workers = workers,
+                                attendance = attendance,
+                                assignments = assignments,
+                                onMoveWorker = { workerId, stage -> workspace.reassignWorker(workerId, stage.workCategory, stage.targetCode, stage.id, stage.stageTitle) },
+                                onAssignWorkers = { stage, ids -> workspace.assignWorkersBulk(ids, stage.workCategory, stage.targetCode, stage.id, stage.stageTitle) }
                             )
                         }
                     }
@@ -195,9 +214,20 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                             ) { Text("Quick Add / Paste worker list") }
                         }
                         item {
+                            OutlinedButton(onClick = { showBulkAssignmentDialog = true }, enabled = selectedId != null && readyStages.isNotEmpty() && workers.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Assign multiple workers to READY task") }
+                        }
+                        item {
                             OutlinedButton(onClick = { dialog = "assignment" },
                                 enabled = selectedId != null && workers.isNotEmpty(),
                                 modifier = Modifier.fillMaxWidth()) { Text("Assign worker to location") }
+                        }
+                        item {
+                            DailyAttendanceSection(
+                                workers = workers, attendance = attendance,
+                                onSetStatus = workspace::setAttendanceStatus,
+                                onMarkAllPresent = workspace::markAllPresent,
+                                onCopyYesterday = workspace::copyYesterdayAssignments
+                            )
                         }
                         item { SectionHeader("Teams (" + teams.size + ")") }
                         if (teams.isEmpty()) item { EmptyStateCard("No teams yet", "Create a team for this project.") }
@@ -222,10 +252,14 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                             DataCard(workerName, assignment.locationCode,
                                 assignment.workCategory + " • " + assignment.assignedDateCode + " • " + assignment.status,
                                 onEdit = { editKind = "assignment"; editId = assignment.id; editValues = listOf(assignment.workCategory, assignment.locationCode, assignment.assignedDateCode, assignment.status, assignment.notes) },
-                                onDelete = { pendingDelete = "assignment" to assignment.id })
+                                onDelete = { pendingDelete = "assignment" to assignment.id },
+                                onMove = { if (assignment.status == "ACTIVE") movingAssignment = assignment })
                         }
                     }
                     3 -> {
+                        item {
+                            OutlinedButton(onClick = { showBulkAssignmentDialog = true }, enabled = selectedId != null && readyStages.isNotEmpty() && workers.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Assign workers to a Unit / Equipment task") }
+                        }
                         item {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Units & structure", Modifier.weight(1f),
@@ -451,6 +485,25 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
         )
     }
 
+    if (showBulkAssignmentDialog) {
+        BulkAssignmentDialog(workers = workers, attendance = attendance, readyStages = readyStages,
+            onDismiss = { showBulkAssignmentDialog = false },
+            onConfirm = { stage, ids ->
+                workspace.assignWorkersBulk(ids, stage.workCategory, stage.targetCode, stage.id, stage.stageTitle)
+                showBulkAssignmentDialog = false
+            })
+    }
+    if (movingAssignment != null) {
+        val assignment = movingAssignment!!
+        MoveAssignmentDialog(assignment = assignment, readyStages = readyStages,
+            workerName = workers.firstOrNull { it.id == assignment.workerId }?.fullName ?: "Worker",
+            onDismiss = { movingAssignment = null },
+            onConfirm = { stage ->
+                workspace.reassignWorker(assignment.workerId, stage.workCategory, stage.targetCode, stage.id, stage.stageTitle)
+                movingAssignment = null
+            })
+    }
+
     val fields = when (dialog) {
         "project" -> listOf("Project code", "Project name")
         "level" -> listOf("Level code (e.g. GF, P01, RT)", "Level name")
@@ -467,7 +520,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
             "unit" -> floors.map { it.id to (it.floorCode + " — " + it.floorName) }
             "room", "fcu" -> units.map { it.id to (it.unitCode + " — " + it.unitType) }
             "equipment" -> zones.map { it.id to (it.zoneCode + " — " + it.zoneName) }
-            else -> workers.map { it.id to it.fullName }
+            else -> workers.filter { worker -> attendance.any { it.workerId == worker.id && it.status == "PRESENT" } }.map { it.id to it.fullName }
         }
         val relationshipFields = when (dialog) {
             "zone" -> listOf("Zone code", "Zone name")
@@ -744,7 +797,7 @@ private fun InfoCard(title: String, count: Int, detail: String) {
 @Composable
 private fun DataCard(
     title: String, subtitle: String, detail: String,
-    onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null
+    onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, onMove: (() -> Unit)? = null
 ) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -752,13 +805,14 @@ private fun DataCard(
             Text(subtitle, style = MaterialTheme.typography.bodyMedium)
             Text(detail, style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (onEdit != null || onDelete != null) {
+            if (onEdit != null || onDelete != null || onMove != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     if (onEdit != null) TextButton(onClick = onEdit) {
                         Icon(Icons.Default.Edit, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text("Edit")
                     }
+                    if (onMove != null) TextButton(onClick = onMove) { Text("Move") }
                     if (onDelete != null) TextButton(onClick = onDelete) {
                         Icon(Icons.Default.Delete, contentDescription = null,
                             tint = MaterialTheme.colorScheme.error)

@@ -13,6 +13,15 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class WorkStageUiPolicyTest {
     @Test
+    fun assignmentActionIsAvailableForReadyAndInProgressOnly() {
+        assertTrue(canAssignWorkersToStage("READY"))
+        assertTrue(canAssignWorkersToStage("IN_PROGRESS"))
+        assertFalse(canAssignWorkersToStage("NOT_READY"))
+        assertFalse(canAssignWorkersToStage("ON_HOLD"))
+        assertFalse(canAssignWorkersToStage("COMPLETED"))
+    }
+
+    @Test
     fun valvePackageButtonRequiresApprovalOnTheSameStructuralTarget() {
         val fcus = listOf(
             UnitFcuEntity(id = 11, projectId = 1, unitId = 4, fcuCode = "FCU-11", pipeScopeApproved = false),

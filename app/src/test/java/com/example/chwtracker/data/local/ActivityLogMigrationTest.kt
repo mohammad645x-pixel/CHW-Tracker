@@ -80,7 +80,7 @@ class ActivityLogMigrationTest {
     }
 
     @Test
-    fun completeV3ToV5ChainValidatesRoomSchemaAndPreservesHistoryAfterProjectDeletion() {
+    fun completeV3ToV6ChainValidatesRoomSchemaAndPreservesHistoryAfterProjectDeletion() {
         val legacy = HistoricalMigrationFixture.open(3, "historical-schema-v3.sql", databaseName)
         try {
             seedV3(legacy.writableDatabase)
@@ -89,15 +89,15 @@ class ActivityLogMigrationTest {
         }
 
         val upgraded = Room.databaseBuilder(context, ChwAppDatabase::class.java, databaseName)
-            .addMigrations(ChwAppDatabase.MIGRATION_3_4, ChwAppDatabase.MIGRATION_4_5)
+            .addMigrations(ChwAppDatabase.MIGRATION_3_4, ChwAppDatabase.MIGRATION_4_5, ChwAppDatabase.MIGRATION_5_6)
             .build()
         try {
             val db = upgraded.openHelper.writableDatabase
 
-            // Opening ChwAppDatabase validates every final v5 table, column, index and FK.
+            // Opening ChwAppDatabase validates every final v6 table, column, index and FK.
             db.query("PRAGMA user_version").use { cursor ->
                 assertTrue(cursor.moveToFirst())
-                assertEquals(5, cursor.getInt(0))
+                assertEquals(6, cursor.getInt(0))
             }
             db.query("SELECT projectCode, projectCategory FROM projects ORDER BY id").use { cursor ->
                 assertEquals(2, cursor.count)

@@ -30,21 +30,27 @@ jobs:
           key: ${{ runner.os }}-robolectric-maven-${{ hashFiles('app/build.gradle.kts') }}
           restore-keys: |
             ${{ runner.os }}-robolectric-maven-
-      - name: Prepare optional CI signing keystore
+      - name: Prepare permanent CI signing keystore
         shell: bash
         env:
           CHW_TRACKER_KEYSTORE_BASE64: ${{ secrets.CHW_TRACKER_KEYSTORE_BASE64 }}
+          CHW_TRACKER_KEYSTORE_PASSWORD: ${{ secrets.CHW_TRACKER_KEYSTORE_PASSWORD }}
+          CHW_TRACKER_KEY_ALIAS: ${{ secrets.CHW_TRACKER_KEY_ALIAS }}
+          CHW_TRACKER_KEY_PASSWORD: ${{ secrets.CHW_TRACKER_KEY_PASSWORD }}
         run: |
-          if [[ -n "${CHW_TRACKER_KEYSTORE_BASE64}" ]]; then
-            KEYSTORE_PATH="${RUNNER_TEMP}/chw-tracker-ci-signing.jks"
-            printf '%s' "${CHW_TRACKER_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_PATH}"
-            test -s "${KEYSTORE_PATH}"
-            chmod 600 "${KEYSTORE_PATH}"
-            echo "CHW_TRACKER_KEYSTORE_FILE=${KEYSTORE_PATH}" >> "${GITHUB_ENV}"
-            echo "A CI signing keystore was prepared."
-          else
-            echo "No signing keystore secret supplied; using the default debug signing key."
-          fi
+          set -euo pipefail
+          for secret_name in CHW_TRACKER_KEYSTORE_BASE64 CHW_TRACKER_KEYSTORE_PASSWORD CHW_TRACKER_KEY_ALIAS CHW_TRACKER_KEY_PASSWORD; do
+            if [[ -z "${!secret_name}" ]]; then
+              echo "::error::Required permanent signing secret ${secret_name} is missing."
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="${RUNNER_TEMP}/chw-tracker-ci-signing.jks"
+          printf '%s' "${CHW_TRACKER_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_PATH}"
+          test -s "${KEYSTORE_PATH}"
+          chmod 600 "${KEYSTORE_PATH}"
+          echo "CHW_TRACKER_KEYSTORE_FILE=${KEYSTORE_PATH}" >> "${GITHUB_ENV}"
+          echo "Permanent CI signing keystore prepared from repository secrets."
       - name: Assemble debug APK
         env:
           CHW_TRACKER_KEYSTORE_PASSWORD: ${{ secrets.CHW_TRACKER_KEYSTORE_PASSWORD }}

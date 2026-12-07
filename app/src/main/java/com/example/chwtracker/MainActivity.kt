@@ -68,6 +68,7 @@ private val destinations = listOf(
 private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (String) -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showProjectPicker by remember { mutableStateOf(false) }
+    var showBulkWorkerDialog by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
     var editKind by remember { mutableStateOf<String?>(null) }
     var editId by remember { mutableLongStateOf(0L) }
@@ -185,6 +186,13 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                         item {
                             OutlinedButton(onClick = { dialog = "worker" }, enabled = selectedId != null,
                                 modifier = Modifier.fillMaxWidth()) { Text("Add worker") }
+                        }
+                        item {
+                            OutlinedButton(
+                                onClick = { showBulkWorkerDialog = true },
+                                enabled = selectedId != null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Quick Add / Paste worker list") }
                         }
                         item {
                             OutlinedButton(onClick = { dialog = "assignment" },
@@ -307,6 +315,16 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                 }
             }
         }
+    }
+
+    if (showBulkWorkerDialog) {
+        BulkWorkerEntryDialog(
+            onDismiss = { showBulkWorkerDialog = false },
+            onSubmit = { names, role ->
+                workspace.addWorkersBulk(names, role)
+                showBulkWorkerDialog = false
+            }
+        )
     }
 
     if (editKind != null) {
@@ -517,6 +535,82 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                 dialog = null
             })
     }
+}
+
+@Composable
+private fun BulkWorkerEntryDialog(
+    onDismiss: () -> Unit,
+    onSubmit: (List<String>, String) -> Unit
+) {
+    var pastedNames by remember { mutableStateOf("") }
+    var selectedRole by remember { mutableStateOf("Pipe Fitter") }
+    var roleMenuExpanded by remember { mutableStateOf(false) }
+    val roles = listOf(
+        "Pipe Fitter", "Welder", "Insulator", "Chargehand",
+        "Helper", "Electrician", "Plumber", "HVAC Technician"
+    )
+    val names = remember(pastedNames) {
+        pastedNames.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+            .toList()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Quick Add Workers") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Paste one worker name per line. The selected role will be applied to every name.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = pastedNames,
+                    onValueChange = { pastedNames = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 5,
+                    maxLines = 9,
+                    label = { Text("Worker names") },
+                    placeholder = { Text("Ahmed Ali\nMohammed Hassan\nOmar Khaled") }
+                )
+                Text(
+                    "\${names.size} unique names detected",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text("Role for all workers", style = MaterialTheme.typography.labelMedium)
+                Box {
+                    OutlinedButton(
+                        onClick = { roleMenuExpanded = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(selectedRole) }
+                    DropdownMenu(
+                        expanded = roleMenuExpanded,
+                        onDismissRequest = { roleMenuExpanded = false }
+                    ) {
+                        roles.forEach { role ->
+                            DropdownMenuItem(
+                                text = { Text(role) },
+                                onClick = {
+                                    selectedRole = role
+                                    roleMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = names.isNotEmpty(),
+                onClick = { onSubmit(names, selectedRole) }
+            ) { Text("Add \${names.size} workers") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @Composable

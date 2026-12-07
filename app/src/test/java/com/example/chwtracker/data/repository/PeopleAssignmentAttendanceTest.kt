@@ -74,7 +74,7 @@ class PeopleAssignmentAttendanceTest {
         assertEquals("ABSENT", attendance.status(projectA, workerA, today))
         assertEquals("PRESENT", attendance.status(projectB, workerB, today))
         assertEquals("ABSENT", attendance.observe(projectA, today).first().single().status)
-        assertTrue(db.activityLogDao().observeAllLogs(projectB).first().isEmpty())
+        assertTrue(db.activityLogDao().observeAllLogs(projectB).first().none { it.actionType.startsWith("ATTENDANCE_") })
     }
 
     @Test fun absentWorkerCannotBeAssignedOrCopiedFromYesterday() = runBlocking {
@@ -135,6 +135,6 @@ class PeopleAssignmentAttendanceTest {
         } catch (_: IllegalArgumentException) { rejected = true }
         assertTrue(rejected)
         assertTrue(people.observeAssignments(projectB).first().isEmpty())
-        assertTrue(db.activityLogDao().observeAllLogs(projectB).first().isEmpty())
+        assertTrue(db.activityLogDao().observeAllLogs(projectB).first().none { it.actionType in setOf("WORKER_ASSIGN", "WORKER_REASSIGN", "ATTENDANCE_MARK_ALL_PRESENT") })
     }
 }

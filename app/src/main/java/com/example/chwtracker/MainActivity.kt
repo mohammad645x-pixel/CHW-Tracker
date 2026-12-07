@@ -173,7 +173,10 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                                 onTransition = workspace::transitionWorkStage,
                                 onReopen = workspace::reopenWorkStage,
                                 onSubmit = workspace::submitWorkStage,
-                                onApprovePipeScope = workspace::approvePipeScope
+                                onApprovePipeScope = workspace::approvePipeScope,
+                                workers = workers,
+                                attendance = attendance,
+                                onAssignWorkers = { stage, ids -> workspace.assignWorkersBulk(ids, stage.workCategory, stage.targetCode, stage.id, stage.stageTitle) }
                             )
                         }
                     }

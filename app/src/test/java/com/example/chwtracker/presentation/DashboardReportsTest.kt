@@ -178,7 +178,7 @@ class DashboardReportsTest {
     }
 
     @Test
-    fun reportWithNoStructureOrStagesContainsZeroCountsAndNoActivity() = runBlocking {
+    fun emptyProjectReportHasZeroStructureAndOnlyProjectCreationActivity() = runBlocking {
         val emptyProjectId = projects.create(ProjectEntity(
             projectCode = "EMPTY",
             projectName = "Empty Project",
@@ -196,7 +196,19 @@ class DashboardReportsTest {
         )
 
         assertEquals(emptyProjectId, data.project.id)
-        assertTrue(data.activity.isEmpty())
+
+        // The only activity in this project's report is the creation event
+        // emitted by ProjectRepository.create(); no work activity is expected.
+        assertEquals(1, data.activity.size)
+        val creationActivity = data.activity.single()
+        assertEquals(emptyProjectId, creationActivity.projectId)
+        assertEquals("PROJECT_CREATE", creationActivity.actionType)
+        assertEquals("PROJECT", creationActivity.affectedEntityType)
+        assertEquals("EMPTY", creationActivity.affectedCode)
+        assertEquals("Project created", creationActivity.details)
+        assertFalse(data.activity.any { it.actionType != "PROJECT_CREATE" })
+        assertFalse(data.activity.any { it.affectedCode == "ALPHA" || it.affectedCode == "BETA" })
+
         assertEquals(0, data.stats.serviceLevels)
         assertEquals(0, data.stats.serviceZones)
         assertEquals(0, data.stats.towers)
@@ -217,7 +229,9 @@ class DashboardReportsTest {
         assertTrue(lines.contains("Total stages: 0"))
         assertTrue(lines.contains("Completed: 0"))
         assertTrue(lines.contains("Completion: 0%"))
-        assertTrue(lines.any { it.contains("No recorded activity") })
+        assertTrue(lines.any { it.contains("PROJECT_CREATE") })
+        assertFalse(lines.any { it.contains("STAGE_") || it.contains("BETA_PRIVATE_EVENT") })
+        assertFalse(lines.any { it.contains("No recorded activity") })
         assertFalse(lines.any { it.contains("Alpha Project") || it.contains("Beta Project") })
         Unit // JUnit @Test methods must have a void JVM return type.
     }

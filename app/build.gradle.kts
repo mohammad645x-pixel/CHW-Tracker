@@ -48,14 +48,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 4
         versionName = "1.2.1-stage1"
+        // GitHub Actions injects the immutable run number; local builds remain identifiable by versionCode.
+        buildConfigField("String", "BUILD_NUMBER", "\"${System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() } ?: "LOCAL"}\"")
     }
     buildFeatures {
         compose = true
         buildConfig = true
-    }
-    defaultConfig {
-        // GitHub Actions injects the immutable run number; local builds remain identifiable by versionCode.
-        buildConfigField("String", "BUILD_NUMBER", "\\"${System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() } ?: "LOCAL"}\\"")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

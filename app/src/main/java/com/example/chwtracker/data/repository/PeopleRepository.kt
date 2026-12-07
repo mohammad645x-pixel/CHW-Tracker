@@ -13,6 +13,7 @@ class PeopleRepository(private val database: ChwAppDatabase) {
     fun observeTeams(projectId: Long) = people.observeTeams(projectId)
     fun observeWorkers(projectId: Long) = people.observeWorkers(projectId)
     fun observeAssignments(projectId: Long) = people.observeAssignments(projectId)
+    fun observeAttendance(projectId: Long, dateCode: String) = database.attendanceDao().observeForDate(projectId, dateCode)
     fun observeAssignmentsForWorker(projectId: Long, workerId: Long) =
         people.observeAssignmentsForWorker(projectId, workerId)
 

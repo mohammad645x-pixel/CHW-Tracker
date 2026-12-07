@@ -209,8 +209,6 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
             createdAtMillis = System.currentTimeMillis()))
     }
 
-    fun updateProject(project: ProjectEntity) = mutate { id -> projects.update(id, project) }
-
     fun deleteSelectedProject() {
         val id = _selectedProjectId.value ?: return
         viewModelScope.launch {

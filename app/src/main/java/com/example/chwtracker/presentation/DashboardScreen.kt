@@ -33,19 +33,19 @@ fun DashboardScreen(snapshot: DashboardSnapshot) {
             modifier = Modifier.fillMaxWidth()
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricCard("Units", stats.units.toString(), Modifier.weight(1f))
-            MetricCard("FCUs", stats.fcus.toString(), Modifier.weight(1f))
-            MetricCard("Workers", stats.workers.toString(), Modifier.weight(1f))
+            DashboardMetricCard("Units", stats.units.toString(), Modifier.weight(1f))
+            DashboardMetricCard("FCUs", stats.fcus.toString(), Modifier.weight(1f))
+            DashboardMetricCard("Workers", stats.workers.toString(), Modifier.weight(1f))
         }
         Text("Work status", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricCard("Completed", stats.completedStages.toString(), Modifier.weight(1f))
-            MetricCard("In progress", stats.inProgressStages.toString(), Modifier.weight(1f))
-            MetricCard("On hold", stats.onHoldStages.toString(), Modifier.weight(1f))
+            DashboardMetricCard("Completed", stats.completedStages.toString(), Modifier.weight(1f))
+            DashboardMetricCard("In progress", stats.inProgressStages.toString(), Modifier.weight(1f))
+            DashboardMetricCard("On hold", stats.onHoldStages.toString(), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricCard("Ready", stats.readyStages.toString(), Modifier.weight(1f))
-            MetricCard("Not ready", stats.pendingStages.toString(), Modifier.weight(1f))
+            DashboardMetricCard("Ready", stats.readyStages.toString(), Modifier.weight(1f))
+            DashboardMetricCard("Not ready", stats.pendingStages.toString(), Modifier.weight(1f))
         }
         Text("Project structure", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         SummaryCard("Residential", "${stats.towers} towers • ${stats.floors} floors • ${stats.units} units • ${stats.rooms} rooms")
@@ -67,6 +67,16 @@ private fun SummaryCard(title: String, detail: String) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun DashboardMetricCard(title: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier = modifier, shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

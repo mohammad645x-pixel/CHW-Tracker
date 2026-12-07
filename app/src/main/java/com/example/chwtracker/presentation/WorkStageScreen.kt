@@ -72,16 +72,27 @@ fun WorkStageScreen(
                                     "ON_HOLD" -> TextButton(onClick = { onTransition(stage.id, "IN_PROGRESS") }) { Text("Resume") }
                                     "COMPLETED" -> TextButton(onClick = { onReopen(stage.id) }) { Text("Reopen") }
                                 }
+                                val valveNeedsApproval = stage.stageCode.startsWith("VALVE_PACKAGE")
+                                val pipeScopeApproved = when (stage.targetType) {
+                                    "UNIT_FCU" -> fcus.firstOrNull { it.id == stage.targetId }?.pipeScopeApproved == true
+                                    "SERVICE_EQUIPMENT" -> equipment.firstOrNull { it.id == stage.targetId }?.pipeScopeApproved == true
+                                    else -> false
+                                }
                                 if (stage.consultantStatus == "NOT_SUBMITTED" || stage.consultantStatus == "REJECTED") {
-                                    TextButton(onClick = { onSubmit(stage.id) }) { Text("Submit") }
+                                    TextButton(
+                                        enabled = !valveNeedsApproval || pipeScopeApproved,
+                                        onClick = { onSubmit(stage.id) }
+                                    ) { Text("Submit") }
                                 }
                                 if (stage.stageCode == "PIPE_SCOPE" && stage.consultantStatus == "SUBMITTED") {
                                     TextButton(onClick = { onApprovePipeScope(stage.id) }) { Text("Approve Pipe Scope") }
                                 }
                             }
                             if (stage.stageCode.startsWith("VALVE_PACKAGE") &&
-                                stage.consultantStatus == "NOT_SUBMITTED") {
-                                Text("Valve Package submission requires Pipe Scope approval for this exact target.",
+                                stage.targetType in setOf("UNIT_FCU", "SERVICE_EQUIPMENT") &&
+                                !(if (stage.targetType == "UNIT_FCU") fcus.firstOrNull { it.id == stage.targetId }?.pipeScopeApproved == true
+                                  else equipment.firstOrNull { it.id == stage.targetId }?.pipeScopeApproved == true)) {
+                                Text("Submission blocked: Pipe Scope must be approved for this exact target first.",
                                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             }
                         }

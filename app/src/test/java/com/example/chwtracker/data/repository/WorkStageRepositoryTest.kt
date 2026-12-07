@@ -225,7 +225,6 @@ class WorkStageRepositoryTest {
         val projectA = createProject("A-CATEGORY")
         val projectB = createProject("B-CATEGORY")
         insertServiceEquipment(projectA, approved = false)
-        insertServiceEquipment(projectB, approved = false)
 
         var categoryRejected = false
         try {

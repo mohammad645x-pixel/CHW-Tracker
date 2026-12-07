@@ -161,7 +161,6 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
 
 
     fun createWorkStage(targetType: String, targetId: Long, targetCode: String, stageCode: String, stageTitle: String, stageOrder: Int) = mutate { id ->
-        val category = projects.observeProjects() // project category is validated again inside repository transaction
         val active = _projects.value.firstOrNull { it.id == id }
             ?: throw IllegalStateException("Selected project is no longer available")
         work.createStage(WorkStageEntity(

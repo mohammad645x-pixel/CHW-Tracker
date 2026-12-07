@@ -3,6 +3,7 @@ package com.example.chwtracker.data.repository
 import androidx.room.withTransaction
 import com.example.chwtracker.data.local.ChwAppDatabase
 import com.example.chwtracker.data.local.entity.*
+import kotlinx.coroutines.flow.first
 
 /** People and assignments are isolated by projectId at every read and write boundary. */
 class PeopleRepository(private val database: ChwAppDatabase) {
@@ -264,6 +265,9 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         assignment.workStageId?.let {
             require(people.ownsWorkStage(projectId, it)) { "Work stage belongs to another project or does not exist" }
         }
+        require(database.attendanceDao().get(projectId, assignment.workerId, assignment.assignedDateCode)?.status !in setOf("ABSENT", "LEAVE")) { "Worker is absent or on leave" }
+        val conflict = people.getActiveAssignmentForDate(projectId, assignment.workerId, assignment.assignedDateCode)
+        require(conflict == null || conflict.id == assignment.id) { "Worker is already assigned to ${conflict?.locationCode}; use Reassign/Move" }
         require(assignment.workCategory.isNotBlank() && assignment.locationCode.isNotBlank() &&
             assignment.assignedDateCode.isNotBlank() && assignment.status.isNotBlank()) {
             "Assignment category, location, date and status are required"

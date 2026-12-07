@@ -553,9 +553,10 @@ private fun BulkWorkerEntryDialog(
         pastedNames.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .distinctBy { it.lowercase() }
             .toList()
     }
+    val uniqueNames = names.distinctBy { it.lowercase() }
+    val hasDuplicateNames = uniqueNames.size != names.size
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -576,10 +577,17 @@ private fun BulkWorkerEntryDialog(
                     placeholder = { Text("Ahmed Ali\nMohammed Hassan\nOmar Khaled") }
                 )
                 Text(
-                    "${names.size} unique names detected",
+                    "${uniqueNames.size} unique names detected",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
+                if (hasDuplicateNames) {
+                    Text(
+                        "Duplicate names found. Remove repeated lines before adding.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 Text("Role for all workers", style = MaterialTheme.typography.labelMedium)
                 Box {
                     OutlinedButton(
@@ -605,9 +613,9 @@ private fun BulkWorkerEntryDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = names.isNotEmpty(),
+                enabled = names.isNotEmpty() && !hasDuplicateNames,
                 onClick = { onSubmit(names, selectedRole) }
-            ) { Text("Add ${names.size} workers") }
+            ) { Text("Add ${uniqueNames.size} workers") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

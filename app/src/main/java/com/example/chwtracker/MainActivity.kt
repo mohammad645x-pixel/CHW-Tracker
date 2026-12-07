@@ -1,8 +1,10 @@
 package com.example.chwtracker
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +22,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.example.chwtracker.data.local.ChwAppDatabase
 import com.example.chwtracker.data.local.entity.*
+import com.example.chwtracker.presentation.DashboardScreen
+import com.example.chwtracker.presentation.DailyReportScreen
 import com.example.chwtracker.presentation.ProjectWorkspaceViewModel
 import com.example.chwtracker.presentation.WorkStageScreen
 
@@ -29,11 +33,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val factory = object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return ProjectWorkspaceViewModel(ChwAppDatabase.getInstance(applicationContext)) as T
+                return ProjectWorkspaceViewModel(ChwAppDatabase.getInstance(applicationContext), applicationContext) as T
             }
         }
         val workspace = ViewModelProvider(this, factory)[ProjectWorkspaceViewModel::class.java]
-        setContent { ChwTrackerApp(workspace) }
+        setContent {
+            ChwTrackerApp(workspace) { path ->
+                val file = java.io.File(path)
+                if (file.isFile) {
+                    val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/pdf"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(shareIntent, "Export daily report"))
+                }
+            }
+        }
     }
 }
 
@@ -48,7 +65,7 @@ private val destinations = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
+private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (String) -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showProjectPicker by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
@@ -72,6 +89,9 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
     val assignments by workspace.assignments.collectAsState()
     val workStages by workspace.workStages.collectAsState()
     val error by workspace.error.collectAsState()
+    val dashboard by workspace.dashboard.collectAsState()
+    val reportFilePath by workspace.reportFilePath.collectAsState()
+    val isGeneratingReport by workspace.isGeneratingReport.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val activeProject = projects.firstOrNull { it.id == selectedId }
 
@@ -124,34 +144,17 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
             ) {
                 when (selectedTab) {
                     0 -> {
-                        item {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Project overview", style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.Bold)
-                                    Text(activeProject?.projectCode ?: "No project selected",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Button(onClick = { editingProject = null; dialog = "project" }) { Text("New project") }
-                            }
-                        }
+                        item { DashboardScreen(snapshot = dashboard) }
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MetricCard("Units", units.size.toString(), Modifier.weight(1f))
-                                MetricCard("FCUs", fcus.size.toString(), Modifier.weight(1f))
-                                MetricCard("Workers", workers.size.toString(), Modifier.weight(1f))
+                                Button(onClick = { editingProject = null; dialog = "project" }, modifier = Modifier.weight(1f)) {
+                                    Text("New project")
+                                }
+                                OutlinedButton(onClick = { selectedTab = 4 }, modifier = Modifier.weight(1f)) {
+                                    Text("Daily PDF report")
+                                }
                             }
                         }
-                        item { SectionHeader("Project structure") }
-                        item {
-                            InfoCard("Service levels", levels.size, "Zones: " + zones.size)
-                            InfoCard("Residential", towers.size, "Towers • " + floors.size + " floors • " + units.size + " units")
-                            InfoCard("Equipment", fcus.size + equipment.size,
-                                fcus.size.toString() + " FCUs • " + equipment.size + " service items")
-                        }
-                        item { SectionHeader("People") }
-                        item { InfoCard("Teams", teams.size,
-                            "Workers: " + workers.size + " • Assignments: " + assignments.size) }
                     }
                     1 -> {
                         item {
@@ -291,10 +294,14 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
                         }
                     }
                     else -> {
-                        item { SectionHeader("Reports & exports") }
                         item {
-                            EmptyStateCard("Reports are not connected yet",
-                                "Excel export and PDF report generation will be added on top of these project-scoped records.")
+                            DailyReportScreen(
+                                projectName = activeProject?.projectName,
+                                reportPath = reportFilePath,
+                                isGenerating = isGeneratingReport,
+                                onGenerate = workspace::generateDailyReport,
+                                onShare = onShareReport
+                            )
                         }
                     }
                 }

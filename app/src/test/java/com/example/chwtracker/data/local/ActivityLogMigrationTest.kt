@@ -75,7 +75,7 @@ class ActivityLogMigrationTest {
     }
 
     @Test
-    fun migrationPreservesHistoryAndRoomValidatesTheCompleteV4Schema() {
+    fun migrationPreservesHistoryAndRoomValidatesTheCompleteV5Schema() {
         context.deleteDatabase(databaseName)
 
         // Create a complete v3 database through Room using the historical v3 entities.
@@ -84,7 +84,7 @@ class ActivityLogMigrationTest {
             execSQL(
                 """INSERT INTO projects
                     (id, projectCode, projectName, clientName, consultantName, contractorName, location, isActive, createdAtMillis, updatedAtMillis)
-                   VALUES (77, 'P-77', 'Legacy project', 'RESIDENTIAL', '', '', '', '', 1, 1, 1)"""
+                   VALUES (77, 'P-77', 'Legacy project', '', '', '', '', 1, 1, 1)"""
             )
             execSQL(
                 """INSERT INTO activity_logs
@@ -99,7 +99,7 @@ class ActivityLogMigrationTest {
         }
         legacy.close()
 
-        // Room runs MIGRATION_3_4 and validates every table, column, FK and index
+        // Room runs both migrations and validates every table, column, FK and index
         // against the complete current v5 @Database declaration when opening.
         val upgraded = Room.databaseBuilder(context, ChwAppDatabase::class.java, databaseName)
             .addMigrations(ChwAppDatabase.MIGRATION_3_4, ChwAppDatabase.MIGRATION_4_5)
@@ -108,6 +108,10 @@ class ActivityLogMigrationTest {
             val db = upgraded.openHelper.writableDatabase
             db.query("PRAGMA foreign_key_list(activity_logs)").use { cursor ->
                 assertEquals("activity_logs must not retain a project FK", 0, cursor.count)
+            }
+            db.query("SELECT projectCategory FROM projects WHERE id = 77").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("RESIDENTIAL", cursor.getString(0))
             }
             db.query("SELECT COUNT(*) FROM activity_logs WHERE projectId = 77").use { cursor ->
                 assertTrue(cursor.moveToFirst())

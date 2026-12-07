@@ -121,7 +121,7 @@ class PeopleRepositoryLifecycleTest {
         val second = repository.assignWorker(projectA,
             WorkerAssignmentEntity(projectId = projectA, workerId = workerId, teamId = teamId,
                 workCategory = "RESIDENTIAL", locationCode = "P01-101",
-                assignedDateCode = "2026-12-06", createdAtMillis = 23L), 23L)
+                assignedDateCode = "2026-12-07", createdAtMillis = 23L), 23L)
 
         repository.deleteWorker(projectA, workerId, 24L)
 

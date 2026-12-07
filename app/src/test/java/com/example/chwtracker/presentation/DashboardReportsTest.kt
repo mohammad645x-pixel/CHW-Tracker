@@ -190,5 +190,6 @@ class DashboardReportsTest {
         }
         assertEquals("%PDF-", String(header, Charsets.US_ASCII))
         outputDirectory.deleteRecursively()
+        Unit // JUnit @Test methods must have a void JVM return type.
     }
 }

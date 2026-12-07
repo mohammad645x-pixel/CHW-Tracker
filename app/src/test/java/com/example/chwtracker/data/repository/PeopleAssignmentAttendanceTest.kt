@@ -104,6 +104,7 @@ class PeopleAssignmentAttendanceTest {
         } catch (_: IllegalArgumentException) { blocked = true }
         assertTrue(blocked)
 
+        stages.transitionStage(projectA, readyStageB, "IN_PROGRESS", 32L)
         val movedId = people.reassignWorker(projectA, workerA, WorkerAssignmentEntity(
             projectId = projectA, workerId = workerA, workCategory = "SERVICE",
             locationCode = "GF-Z02", workStageId = readyStageB, stageTitle = "Valve Package",
@@ -112,6 +113,20 @@ class PeopleAssignmentAttendanceTest {
         assertEquals("REASSIGNED", records.single { it.locationCode == "GF-Z01" }.status)
         assertEquals("ACTIVE", records.single { it.id == movedId }.status)
         assertTrue(db.activityLogDao().observeAllLogs(projectA).first().any { it.actionType == "WORKER_REASSIGN" })
+    }
+
+    @Test fun presentWorkerCanBeAssignedDirectlyToAnInProgressStage() = runBlocking {
+        attendance.markAllPresent(projectA, today, 35L)
+        stages.transitionStage(projectA, readyStageA, "IN_PROGRESS", 36L)
+
+        val count = people.assignWorkersBulk(projectA, listOf(workerA), null, "SERVICE", "GF-Z01",
+            readyStageA, "Valve Package", today, 37L)
+
+        assertEquals(1, count)
+        val saved = people.observeAssignments(projectA).first().single()
+        assertEquals("ACTIVE", saved.status)
+        assertEquals(readyStageA, saved.workStageId)
+        assertEquals("GF-Z01", saved.locationCode)
     }
 
     @Test fun completingStageReleasesWorkersForAnotherTask() = runBlocking {

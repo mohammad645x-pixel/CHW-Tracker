@@ -15,6 +15,7 @@ import com.example.chwtracker.data.local.entity.WorkerAssignmentEntity
 import com.example.chwtracker.data.local.entity.WorkerAttendanceEntity
 import com.example.chwtracker.data.local.entity.WorkStageEntity
 import com.example.chwtracker.data.repository.ActivityLogRepository
+import com.example.chwtracker.data.repository.AttendanceRepository
 import com.example.chwtracker.data.repository.DashboardRepository
 import com.example.chwtracker.data.repository.PeopleRepository
 import com.example.chwtracker.data.repository.ProjectRepository

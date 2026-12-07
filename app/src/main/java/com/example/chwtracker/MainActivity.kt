@@ -21,6 +21,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.chwtracker.data.local.ChwAppDatabase
 import com.example.chwtracker.data.local.entity.*
 import com.example.chwtracker.presentation.ProjectWorkspaceViewModel
+import com.example.chwtracker.presentation.WorkStageScreen
 
 class MainActivity : ComponentActivity() {
     @Suppress("UNCHECKED_CAST")
@@ -68,6 +69,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
     val teams by workspace.teams.collectAsState()
     val workers by workspace.workers.collectAsState()
     val assignments by workspace.assignments.collectAsState()
+    val workStages by workspace.workStages.collectAsState()
     val error by workspace.error.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val activeProject = projects.firstOrNull { it.id == selectedId }
@@ -151,10 +153,21 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
                             "Workers: " + workers.size + " • Assignments: " + assignments.size) }
                     }
                     1 -> {
-                        item { SectionHeader("Work execution") }
                         item {
-                            EmptyStateCard("No work-stage data is connected yet",
-                                "Work stages will appear here when execution records are connected to this project's equipment.")
+                            WorkStageScreen(
+                                projectId = selectedId,
+                                category = activeProject?.projectCategory,
+                                stages = workStages,
+                                units = units,
+                                fcus = fcus,
+                                zones = zones,
+                                equipment = equipment,
+                                onCreate = workspace::createWorkStage,
+                                onTransition = workspace::transitionWorkStage,
+                                onReopen = workspace::reopenWorkStage,
+                                onSubmit = workspace::submitWorkStage,
+                                onApprovePipeScope = workspace::approvePipeScope
+                            )
                         }
                     }
                     2 -> {
@@ -408,7 +421,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
     }
 
     val fields = when (dialog) {
-        "project" -> listOf("Project code", "Project name")
+        "project" -> listOf("Project code", "Project name", "Category: RESIDENTIAL or SERVICE")
         "level" -> listOf("Level code (e.g. GF, P01, RT)", "Level name")
         "tower" -> listOf("Tower code", "Tower name")
         "team" -> listOf("Team name", "Foreman name", "Specialty")
@@ -474,7 +487,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
             onDismiss = { dialog = null },
             onSubmit = { values ->
                 when (dialog) {
-                    "project" -> workspace.createProject(values[0], values[1])
+                    "project" -> workspace.createProject(values[0], values[1], values.getOrElse(2) { "RESIDENTIAL" }.ifBlank { "RESIDENTIAL" })
                     "level" -> workspace.addServiceLevel(values[0], values[1])
                     "tower" -> workspace.addTower(values[0], values[1])
                     "team" -> workspace.addTeam(values[0], values[1], values[2])

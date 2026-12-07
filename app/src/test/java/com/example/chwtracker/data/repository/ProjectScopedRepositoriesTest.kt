@@ -32,8 +32,8 @@ class ProjectScopedRepositoriesTest {
         structure = StructureRepository(db)
         people = PeopleRepository(db)
         val projects = ProjectRepository(db)
-        a = projects.create(ProjectEntity(projectCode = "A", projectName = "A", createdAtMillis = 1, updatedAtMillis = 1))
-        b = projects.create(ProjectEntity(projectCode = "B", projectName = "B", createdAtMillis = 1, updatedAtMillis = 1))
+        a = projects.create(ProjectEntity(projectCode = "A", projectName = "A", projectCategory = "SERVICE", createdAtMillis = 1, updatedAtMillis = 1))
+        b = projects.create(ProjectEntity(projectCode = "B", projectName = "B", projectCategory = "SERVICE", createdAtMillis = 1, updatedAtMillis = 1))
     }
 
     @After fun tearDown() { db.close() }

@@ -8,6 +8,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.chwtracker.data.local.entity.*
 
+internal fun canSubmitValvePackage(targetType: String, targetId: Long, fcus: List<UnitFcuEntity>, equipment: List<ServiceEquipmentEntity>): Boolean = when (targetType) {
+    "UNIT_FCU" -> fcus.any { it.id == targetId && it.pipeScopeApproved }
+    "SERVICE_EQUIPMENT" -> equipment.any { it.id == targetId && it.pipeScopeApproved }
+    else -> false
+}
+
 private data class WorkTargetOption(val type: String, val id: Long, val code: String, val label: String)
 
 @Composable
@@ -73,11 +79,7 @@ fun WorkStageScreen(
                                     "COMPLETED" -> TextButton(onClick = { onReopen(stage.id) }) { Text("Reopen") }
                                 }
                                 val valveNeedsApproval = stage.stageCode.startsWith("VALVE_PACKAGE")
-                                val pipeScopeApproved = when (stage.targetType) {
-                                    "UNIT_FCU" -> fcus.firstOrNull { it.id == stage.targetId }?.pipeScopeApproved == true
-                                    "SERVICE_EQUIPMENT" -> equipment.firstOrNull { it.id == stage.targetId }?.pipeScopeApproved == true
-                                    else -> false
-                                }
+                                val pipeScopeApproved = canSubmitValvePackage(stage.targetType, stage.targetId, fcus, equipment)
                                 if (stage.consultantStatus == "NOT_SUBMITTED" || stage.consultantStatus == "REJECTED") {
                                     TextButton(
                                         enabled = !valveNeedsApproval || pipeScopeApproved,
@@ -90,8 +92,7 @@ fun WorkStageScreen(
                             }
                             if (stage.stageCode.startsWith("VALVE_PACKAGE") &&
                                 stage.targetType in setOf("UNIT_FCU", "SERVICE_EQUIPMENT") &&
-                                !(if (stage.targetType == "UNIT_FCU") fcus.firstOrNull { it.id == stage.targetId }?.pipeScopeApproved == true
-                                  else equipment.firstOrNull { it.id == stage.targetId }?.pipeScopeApproved == true)) {
+                                !canSubmitValvePackage(stage.targetType, stage.targetId, fcus, equipment)) {
                                 Text("Submission blocked: Pipe Scope must be approved for this exact target first.",
                                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             }

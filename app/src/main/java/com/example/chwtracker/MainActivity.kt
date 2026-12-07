@@ -55,6 +55,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
     var editKind by remember { mutableStateOf<String?>(null) }
     var editId by remember { mutableLongStateOf(0L) }
     var editValues by remember { mutableStateOf(emptyList<String>()) }
+    var editingProject by remember { mutableStateOf<ProjectEntity?>(null) }
     var pendingDelete by remember { mutableStateOf<Pair<String, Long>?>(null) }
     val projects by workspace.projectList.collectAsState()
     val selectedId by workspace.selectedProjectId.collectAsState()
@@ -131,7 +132,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
                                     Text(activeProject?.projectCode ?: "No project selected",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Button(onClick = { dialog = "project" }) { Text("New project") }
+                                Button(onClick = { editingProject = null; dialog = "project" }) { Text("New project") }
                             }
                         }
                         item {
@@ -401,14 +402,19 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (projects.isEmpty()) Text("No projects created yet.")
                     projects.forEach { project ->
-                        TextButton(
-                            onClick = { workspace.selectProject(project.id); showProjectPicker = false },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Text(project.projectName, fontWeight = FontWeight.SemiBold)
-                                Text(project.projectCode, style = MaterialTheme.typography.labelSmall)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { workspace.selectProject(project.id); showProjectPicker = false }, modifier = Modifier.weight(1f)) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text(project.projectName, fontWeight = FontWeight.SemiBold)
+                                    Text(project.projectCode + " • " + project.projectCategory, style = MaterialTheme.typography.labelSmall)
+                                }
                             }
+                            TextButton(onClick = {
+                                workspace.selectProject(project.id)
+                                editingProject = project
+                                showProjectPicker = false
+                                dialog = "project"
+                            }) { Text("Edit") }
                         }
                     }
                 }
@@ -421,7 +427,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
     }
 
     val fields = when (dialog) {
-        "project" -> listOf("Project code", "Project name", "Category: RESIDENTIAL or SERVICE")
+        "project" -> listOf("Project code", "Project name")
         "level" -> listOf("Level code (e.g. GF, P01, RT)", "Level name")
         "tower" -> listOf("Tower code", "Tower name")
         "team" -> listOf("Team name", "Foreman name", "Specialty")
@@ -474,10 +480,19 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
                 dialog = null
             }
         )
+    } else if (dialog == "project") {
+        ProjectEntryDialog(initialProject = editingProject,
+            onDismiss = { dialog = null; editingProject = null },
+            onSubmit = { code, name, category ->
+                val existing = editingProject
+                if (existing == null) workspace.createProject(code, name, category)
+                else workspace.updateProject(existing.copy(projectCode = code, projectName = name, projectCategory = category))
+                dialog = null
+                editingProject = null
+            })
     } else if (dialog != null) {
         EntryDialog(
             title = when (dialog) {
-                "project" -> "Create project"
                 "level" -> "Add service level"
                 "tower" -> "Add tower"
                 "team" -> "Add team"
@@ -487,15 +502,13 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel) {
             onDismiss = { dialog = null },
             onSubmit = { values ->
                 when (dialog) {
-                    "project" -> workspace.createProject(values[0], values[1], values.getOrElse(2) { "RESIDENTIAL" }.ifBlank { "RESIDENTIAL" })
                     "level" -> workspace.addServiceLevel(values[0], values[1])
                     "tower" -> workspace.addTower(values[0], values[1])
                     "team" -> workspace.addTeam(values[0], values[1], values[2])
                     "worker" -> workspace.addWorker(values[0], values[1], code = values[2], phone = values[3])
                 }
                 dialog = null
-            }
-        )
+            })
     }
 }
 
@@ -659,4 +672,32 @@ private fun EmptyStateCard(title: String, detail: String) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+@Composable
+private fun ProjectEntryDialog(initialProject: ProjectEntity?, onDismiss: () -> Unit, onSubmit: (String, String, String) -> Unit) {
+    var code by remember(initialProject?.id) { mutableStateOf(initialProject?.projectCode.orEmpty()) }
+    var name by remember(initialProject?.id) { mutableStateOf(initialProject?.projectName.orEmpty()) }
+    var category by remember(initialProject?.id) { mutableStateOf(initialProject?.projectCategory ?: "RESIDENTIAL") }
+    var expanded by remember { mutableStateOf(false) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initialProject == null) "Create project" else "Edit project") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(code, { code = it }, label = { Text("Project code") }, singleLine = true)
+                OutlinedTextField(name, { name = it }, label = { Text("Project name") }, singleLine = true)
+                Text("Project category", style = MaterialTheme.typography.labelMedium)
+                Box {
+                    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(category) }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        listOf("RESIDENTIAL", "SERVICE").forEach { value ->
+                            DropdownMenuItem(text = { Text(value) }, onClick = { category = value; expanded = false })
+                        }
+                    }
+                }
+                Text(if (category == "RESIDENTIAL") "Work targets: Units and Unit FCUs." else "Work targets: Service Zones and Service Equipment.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(enabled = code.isNotBlank() && name.isNotBlank(), onClick = { onSubmit(code.trim(), name.trim(), category) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }

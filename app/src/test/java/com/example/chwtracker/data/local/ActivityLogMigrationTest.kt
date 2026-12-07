@@ -84,7 +84,7 @@ class ActivityLogMigrationTest {
             execSQL(
                 """INSERT INTO projects
                     (id, projectCode, projectName, clientName, consultantName, contractorName, location, isActive, createdAtMillis, updatedAtMillis)
-                   VALUES (77, 'P-77', 'Legacy project', '', '', '', '', 1, 1, 1)"""
+                   VALUES (77, 'P-77', 'Legacy project', 'RESIDENTIAL', '', '', '', '', 1, 1, 1)"""
             )
             execSQL(
                 """INSERT INTO activity_logs
@@ -100,9 +100,9 @@ class ActivityLogMigrationTest {
         legacy.close()
 
         // Room runs MIGRATION_3_4 and validates every table, column, FK and index
-        // against the complete current v4 @Database declaration when opening.
+        // against the complete current v5 @Database declaration when opening.
         val upgraded = Room.databaseBuilder(context, ChwAppDatabase::class.java, databaseName)
-            .addMigrations(ChwAppDatabase.MIGRATION_3_4)
+            .addMigrations(ChwAppDatabase.MIGRATION_3_4, ChwAppDatabase.MIGRATION_4_5)
             .build()
         try {
             val db = upgraded.openHelper.writableDatabase

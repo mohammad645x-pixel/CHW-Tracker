@@ -15,6 +15,7 @@ class ProjectRepository(private val database: ChwAppDatabase) {
             require(project.id == 0L) { "New projects must not reuse an existing ID" }
             require(project.projectCode.isNotBlank()) { "Project code is required" }
             require(project.projectName.isNotBlank()) { "Project name is required" }
+            require(project.projectCategory in setOf("RESIDENTIAL", "SERVICE")) { "Project category must be RESIDENTIAL or SERVICE" }
             val id = database.projectDao().insertProject(project)
             database.activityLogDao().insertLog(
                 ActivityLogEntity(
@@ -31,6 +32,7 @@ class ProjectRepository(private val database: ChwAppDatabase) {
     ) = database.withTransaction {
         require(projectId > 0L && project.id == projectId) { "Project ID mismatch" }
         require(database.projectDao().projectExists(projectId)) { "Project not found" }
+        require(project.projectCategory in setOf("RESIDENTIAL", "SERVICE")) { "Project category must be RESIDENTIAL or SERVICE" }
         require(project.projectCode.isNotBlank() && project.projectName.isNotBlank()) {
             "Project code and name are required"
         }

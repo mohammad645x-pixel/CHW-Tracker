@@ -115,6 +115,9 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
         viewModelScope.launch {
             runCatching {
                 require(code.isNotBlank() && name.isNotBlank()) { "Project code and name are required" }
+                require(category.trim().uppercase() in setOf("RESIDENTIAL", "SERVICE")) {
+                    "Project category must be RESIDENTIAL or SERVICE"
+                }
                 projects.create(
                     ProjectEntity(
                         projectCode = code.trim(), projectName = name.trim(), projectCategory = category.trim().uppercase(),
@@ -125,6 +128,15 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
             }.onSuccess { selectProject(it); _error.value = null }
                 .onFailure { _error.value = it.message ?: "Could not create project" }
         }
+    }
+
+    fun updateProject(project: ProjectEntity) = mutate { id ->
+        require(project.id == id) { "Project ID mismatch" }
+        require(project.projectCategory in setOf("RESIDENTIAL", "SERVICE")) {
+            "Project category must be RESIDENTIAL or SERVICE"
+        }
+        projects.update(id, project.copy(projectCode = project.projectCode.trim(), projectName = project.projectName.trim(),
+            projectCategory = project.projectCategory.trim().uppercase(), updatedAtMillis = System.currentTimeMillis()))
     }
 
     fun addServiceLevel(code: String, name: String, sortOrder: Int = 0) = mutate { id ->

@@ -16,6 +16,7 @@ data class ProjectEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val projectCode: String,
     val projectName: String,
+    val projectCategory: String = "RESIDENTIAL",
     val clientName: String = "",
     val consultantName: String = "",
     val contractorName: String = "",

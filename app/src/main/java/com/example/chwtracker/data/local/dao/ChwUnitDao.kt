@@ -202,6 +202,9 @@ interface WorkStageDao {
     fun observeAttentionCount(projectId: Long): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertStage(stage: WorkStageEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertStages(stages: List<WorkStageEntity>)
 
     @Update

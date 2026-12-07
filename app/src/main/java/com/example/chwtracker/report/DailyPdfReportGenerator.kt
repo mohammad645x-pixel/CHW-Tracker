@@ -132,7 +132,7 @@ object DailyPdfReportGenerator {
                 }
             }
             finishPage()
-            FileOutputStream(output).use(document::writeTo)
+            FileOutputStream(output).use { stream -> document.writeTo(stream) }
         } catch (failure: Exception) {
             output.delete()
             throw failure

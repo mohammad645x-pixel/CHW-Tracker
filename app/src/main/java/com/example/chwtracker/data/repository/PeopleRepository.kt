@@ -185,8 +185,8 @@ class PeopleRepository(private val database: ChwAppDatabase) {
         teamId?.let { require(people.ownsTeam(projectId, it)) { "Team belongs to another project" } }
         workerIds.forEach { workerId ->
             require(people.getWorker(projectId, workerId)?.isActive == true) { "Worker is inactive or belongs to another project" }
-            require(database.attendanceDao().get(projectId, workerId, dateCode)?.status !in setOf("ABSENT", "LEAVE")) {
-                "A selected worker is absent or on leave"
+            require(database.attendanceDao().get(projectId, workerId, dateCode)?.status == "PRESENT") {
+                "A selected worker must be marked PRESENT for the assignment date"
             }
             val current = people.getActiveAssignmentForDate(projectId, workerId, dateCode)
             require(current == null) {
@@ -225,8 +225,8 @@ class PeopleRepository(private val database: ChwAppDatabase) {
             destinationStage.targetCode == newAssignment.locationCode) {
             "Worker can only be moved to a READY or IN_PROGRESS task in the same work category"
         }
-        require(database.attendanceDao().get(projectId, workerId, newAssignment.assignedDateCode)?.status !in setOf("ABSENT", "LEAVE")) {
-            "Worker is absent or on leave"
+        require(database.attendanceDao().get(projectId, workerId, newAssignment.assignedDateCode)?.status == "PRESENT") {
+            "Worker must be marked PRESENT before being moved"
         }
         val current = people.getActiveAssignmentForDate(projectId, workerId, newAssignment.assignedDateCode)
         current?.let {
@@ -249,7 +249,7 @@ class PeopleRepository(private val database: ChwAppDatabase) {
             .filter { it.assignedDateCode == yesterday && it.status == "ACTIVE" }
         val eligible = records.distinctBy { it.workerId }.filter { assignment ->
             people.getWorker(projectId, assignment.workerId)?.isActive == true &&
-                database.attendanceDao().get(projectId, assignment.workerId, today)?.status !in setOf("ABSENT", "LEAVE") &&
+                database.attendanceDao().get(projectId, assignment.workerId, today)?.status == "PRESENT" &&
                 people.getActiveAssignmentForDate(projectId, assignment.workerId, today) == null
         }
         eligible.forEach { old ->

@@ -23,10 +23,30 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Cache Maven artifacts used by Robolectric
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-robolectric-maven-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-maven-
       - name: Assemble debug APK
         run: gradle --no-daemon assembleDebug
       - name: Run unit tests
-        run: gradle --no-daemon testDebugUnitTest
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            echo "Robolectric/unit test attempt ${attempt}/3"
+            if gradle --no-daemon testDebugUnitTest; then
+              exit 0
+            fi
+            if [ "${attempt}" -lt 3 ]; then
+              echo "Unit tests failed; waiting 15 seconds before retrying transient dependency downloads."
+              sleep 15
+            fi
+          done
+          echo "Unit tests failed after 3 attempts."
+          exit 1
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4

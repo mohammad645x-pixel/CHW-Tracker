@@ -113,7 +113,7 @@ class DashboardRepository(
             .filter { it.assignedDateCode == reportDate && it.status == "ACTIVE" }
             .filter { assignment ->
                 workers[assignment.workerId]?.isActive == true &&
-                    attendanceByWorker[assignment.workerId] !in setOf("ABSENT", "LEAVE")
+                    attendanceByWorker[assignment.workerId] == "PRESENT"
             }
             .mapNotNull { assignment ->
                 workers[assignment.workerId]?.let { worker ->

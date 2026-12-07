@@ -217,7 +217,7 @@ class PeopleRepository(private val database: ChwAppDatabase) {
             "Select a READY task in the current project"
         }
         val destinationStage = database.workStageDao().getStage(projectId, newAssignment.workStageId)
-        require(destinationStage?.workStatus == "READY" && destinationStage.workCategory == newAssignment.workCategory) {
+        require(destinationStage?.workStatus == "READY" && destinationStage.workCategory == newAssignment.workCategory && destinationStage.targetCode == newAssignment.locationCode) {
             "Worker can only be moved to a READY task in the same work category"
         }
         require(database.attendanceDao().get(projectId, workerId, newAssignment.assignedDateCode)?.status !in setOf("ABSENT", "LEAVE")) {

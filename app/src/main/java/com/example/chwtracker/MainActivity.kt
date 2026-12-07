@@ -576,7 +576,7 @@ private fun BulkWorkerEntryDialog(
                     placeholder = { Text("Ahmed Ali\nMohammed Hassan\nOmar Khaled") }
                 )
                 Text(
-                    "\${names.size} unique names detected",
+                    "${names.size} unique names detected",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -607,7 +607,7 @@ private fun BulkWorkerEntryDialog(
             TextButton(
                 enabled = names.isNotEmpty(),
                 onClick = { onSubmit(names, selectedRole) }
-            ) { Text("Add \${names.size} workers") }
+            ) { Text("Add ${names.size} workers") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

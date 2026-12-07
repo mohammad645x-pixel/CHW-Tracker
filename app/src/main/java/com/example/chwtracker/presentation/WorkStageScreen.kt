@@ -1,12 +1,15 @@
 package com.example.chwtracker.presentation
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.chwtracker.data.local.entity.*
+import java.time.LocalDate
 
 internal fun canSubmitValvePackage(targetType: String, targetId: Long, fcus: List<UnitFcuEntity>, equipment: List<ServiceEquipmentEntity>): Boolean = when (targetType) {
     "UNIT_FCU" -> fcus.any { it.id == targetId && it.pipeScopeApproved }
@@ -32,7 +35,9 @@ fun WorkStageScreen(
     onApprovePipeScope: (Long) -> Unit,
     workers: List<WorkerEntity> = emptyList(),
     attendance: List<WorkerAttendanceEntity> = emptyList(),
-    onAssignWorkers: (WorkStageEntity, List<Long>) -> Unit = { _, _ -> }
+    assignments: List<WorkerAssignmentEntity> = emptyList(),
+    onAssignWorkers: (WorkStageEntity, List<Long>) -> Unit = { _, _ -> },
+    onMoveWorker: (Long, WorkStageEntity) -> Unit = { _, _ -> }
 ) {
     var showCreate by remember { mutableStateOf(false) }
     var assignmentStage by remember { mutableStateOf<WorkStageEntity?>(null) }
@@ -77,7 +82,7 @@ fun WorkStageScreen(
                                     "NOT_READY" -> TextButton(onClick = { onTransition(stage.id, "READY") }) { Text("Ready") }
                                     "READY" -> {
                                         TextButton(onClick = { onTransition(stage.id, "IN_PROGRESS") }) { Text("Start") }
-                                        TextButton(onClick = { assignmentStage = stage; selectedWorkerIds = emptySet() }) { Text("Assign workers") }
+                                        TextButton(onClick = { assignmentStage = stage; selectedWorkerIds = emptySet() }) { Text("Assign") }
                                     }
                                     "IN_PROGRESS" -> {
                                         TextButton(onClick = { onTransition(stage.id, "ON_HOLD") }) { Text("Hold") }
@@ -113,18 +118,54 @@ fun WorkStageScreen(
     if (assignmentStage != null) {
         val stage = assignmentStage!!
         val attendanceByWorker = attendance.associate { it.workerId to it.status }
+        val presentWorkers = workers.filter { it.isActive && attendanceByWorker[it.id] == "PRESENT" }
+        var selectedTrade by remember(stage.id) { mutableStateOf("All") }
+        val trades = listOf("All") + presentWorkers.map { it.tradeRole.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+        val today = LocalDate.now().toString()
         AlertDialog(
             onDismissRequest = { assignmentStage = null },
-            title = { Text("Assign workers • " + stage.targetCode) },
+            title = { Text("Assign • " + stage.targetCode) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Only workers marked PRESENT can be selected. Existing active assignments must be moved explicitly.")
-                    workers.filter { it.isActive && (attendanceByWorker[it.id] ?: "PRESENT") == "PRESENT" }.forEach { worker ->
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Checkbox(checked = worker.id in selectedWorkerIds, onCheckedChange = { checked ->
-                                selectedWorkerIds = if (checked) selectedWorkerIds + worker.id else selectedWorkerIds - worker.id
-                            })
-                            Column { Text(worker.fullName); Text(worker.tradeRole, style = MaterialTheme.typography.bodySmall) }
+                    Text("Select PRESENT workers. Workers assigned elsewhere can be moved here directly.")
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        trades.forEach { trade ->
+                            FilterChip(selected = selectedTrade == trade, onClick = { selectedTrade = trade },
+                                label = { Text(trade) })
+                        }
+                    }
+                    val visibleWorkers = presentWorkers.filter { selectedTrade == "All" || it.tradeRole.trim() == selectedTrade }
+                    if (visibleWorkers.isEmpty()) Text("No PRESENT workers in this specialty.")
+                    visibleWorkers.forEach { worker ->
+                        val current = assignments.firstOrNull {
+                            it.workerId == worker.id && it.assignedDateCode == today && it.status == "ACTIVE"
+                        }
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (current == null) {
+                                Checkbox(checked = worker.id in selectedWorkerIds, onCheckedChange = { checked ->
+                                    selectedWorkerIds = if (checked) selectedWorkerIds + worker.id else selectedWorkerIds - worker.id
+                                })
+                                Column(Modifier.weight(1f)) {
+                                    Text(worker.fullName)
+                                    Text(worker.tradeRole, style = MaterialTheme.typography.bodySmall)
+                                }
+                            } else {
+                                Column(Modifier.weight(1f)) {
+                                    Text(worker.fullName)
+                                    Text("Currently: " + current.locationCode, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error)
+                                }
+                                if (current.workStageId == stage.id) {
+                                    Text("Already here", style = MaterialTheme.typography.labelSmall)
+                                } else {
+                                    TextButton(onClick = {
+                                        onMoveWorker(worker.id, stage)
+                                        assignmentStage = null
+                                    }) { Text("Move here") }
+                                }
+                            }
                         }
                     }
                 }

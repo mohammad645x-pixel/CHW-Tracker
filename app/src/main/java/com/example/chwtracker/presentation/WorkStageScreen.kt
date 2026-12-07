@@ -29,9 +29,14 @@ fun WorkStageScreen(
     onTransition: (Long, String) -> Unit,
     onReopen: (Long) -> Unit,
     onSubmit: (Long) -> Unit,
-    onApprovePipeScope: (Long) -> Unit
+    onApprovePipeScope: (Long) -> Unit,
+    workers: List<WorkerEntity> = emptyList(),
+    attendance: List<WorkerAttendanceEntity> = emptyList(),
+    onAssignWorkers: (WorkStageEntity, List<Long>) -> Unit = { _, _ -> }
 ) {
     var showCreate by remember { mutableStateOf(false) }
+    var assignmentStage by remember { mutableStateOf<WorkStageEntity?>(null) }
+    var selectedWorkerIds by remember { mutableStateOf(setOf<Long>()) }
     val normalizedCategory = category?.uppercase()
     val targets = remember(normalizedCategory, units, fcus, zones, equipment) {
         when (normalizedCategory) {
@@ -70,7 +75,10 @@ fun WorkStageScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 when (stage.workStatus) {
                                     "NOT_READY" -> TextButton(onClick = { onTransition(stage.id, "READY") }) { Text("Ready") }
-                                    "READY" -> TextButton(onClick = { onTransition(stage.id, "IN_PROGRESS") }) { Text("Start") }
+                                    "READY" -> {
+                                        TextButton(onClick = { onTransition(stage.id, "IN_PROGRESS") }) { Text("Start") }
+                                        TextButton(onClick = { assignmentStage = stage; selectedWorkerIds = emptySet() }) { Text("Assign workers") }
+                                    }
                                     "IN_PROGRESS" -> {
                                         TextButton(onClick = { onTransition(stage.id, "ON_HOLD") }) { Text("Hold") }
                                         TextButton(onClick = { onTransition(stage.id, "COMPLETED") }) { Text("Complete") }
@@ -101,6 +109,34 @@ fun WorkStageScreen(
                 }
             }
         }
+    }
+    if (assignmentStage != null) {
+        val stage = assignmentStage!!
+        val attendanceByWorker = attendance.associate { it.workerId to it.status }
+        AlertDialog(
+            onDismissRequest = { assignmentStage = null },
+            title = { Text("Assign workers • " + stage.targetCode) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Only workers marked PRESENT can be selected. Existing active assignments must be moved explicitly.")
+                    workers.filter { it.isActive && (attendanceByWorker[it.id] ?: "PRESENT") == "PRESENT" }.forEach { worker ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(checked = worker.id in selectedWorkerIds, onCheckedChange = { checked ->
+                                selectedWorkerIds = if (checked) selectedWorkerIds + worker.id else selectedWorkerIds - worker.id
+                            })
+                            Column { Text(worker.fullName); Text(worker.tradeRole, style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = selectedWorkerIds.isNotEmpty(), onClick = {
+                    onAssignWorkers(stage, selectedWorkerIds.toList())
+                    assignmentStage = null
+                }) { Text("Assign " + selectedWorkerIds.size) }
+            },
+            dismissButton = { TextButton(onClick = { assignmentStage = null }) { Text("Cancel") } }
+        )
     }
     if (showCreate) {
         var targetIndex by remember(targets) { mutableIntStateOf(0) }

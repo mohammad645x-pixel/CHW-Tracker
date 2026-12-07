@@ -1,13 +1,21 @@
 package com.example.chwtracker.presentation
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.chwtracker.data.local.ChwAppDatabase
 import com.example.chwtracker.data.local.entity.*
+import com.example.chwtracker.data.repository.ActivityLogRepository
+import com.example.chwtracker.data.repository.DashboardRepository
 import com.example.chwtracker.data.repository.PeopleRepository
 import com.example.chwtracker.data.repository.ProjectRepository
 import com.example.chwtracker.data.repository.StructureRepository
 import com.example.chwtracker.data.repository.WorkStageRepository
+import com.example.chwtracker.report.DailyPdfReportGenerator
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,11 +26,13 @@ import kotlinx.coroutines.launch
  * Project workspace state. Every project-dependent stream is rebound when the
  * selected project changes, so stale rows from the previous project are cleared.
  */
-class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
+class ProjectWorkspaceViewModel(database: ChwAppDatabase, context: Context) : ViewModel() {
+    private val appContext = context.applicationContext
     private val projects = ProjectRepository(database)
     private val structure = StructureRepository(database)
     private val people = PeopleRepository(database)
     private val work = WorkStageRepository(database)
+    private val dashboardRepository = DashboardRepository(projects, structure, people, work, ActivityLogRepository(database))
 
     private val _projects = MutableStateFlow<List<ProjectEntity>>(emptyList())
     val projectList: StateFlow<List<ProjectEntity>> = _projects.asStateFlow()
@@ -54,6 +64,12 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
     val assignments: StateFlow<List<WorkerAssignmentEntity>> = _assignments.asStateFlow()
     private val _workStages = MutableStateFlow<List<WorkStageEntity>>(emptyList())
     val workStages: StateFlow<List<WorkStageEntity>> = _workStages.asStateFlow()
+    private val _dashboard = MutableStateFlow(DashboardSnapshot.empty(0L))
+    val dashboard: StateFlow<DashboardSnapshot> = _dashboard.asStateFlow()
+    private val _reportFilePath = MutableStateFlow<String?>(null)
+    val reportFilePath: StateFlow<String?> = _reportFilePath.asStateFlow()
+    private val _isGeneratingReport = MutableStateFlow(false)
+    val isGeneratingReport: StateFlow<Boolean> = _isGeneratingReport.asStateFlow()
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
@@ -68,8 +84,15 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
         observers.clear()
         _selectedProjectId.value = projectId
         clearProjectData()
+        _dashboard.value = DashboardSnapshot.empty(projectId ?: 0L)
+        _reportFilePath.value = null
         if (projectId == null || projectId <= 0L) return
 
+        observers += viewModelScope.launch {
+            dashboardRepository.observeDashboard(projectId).collect { snapshot ->
+                _dashboard.value = snapshot
+            }
+        }
         observers += viewModelScope.launch { structure.observeServiceLevels(projectId).collect { _serviceLevels.value = it } }
         observers += viewModelScope.launch { structure.observeServiceZones(projectId).collect { _serviceZones.value = it } }
         observers += viewModelScope.launch { structure.observeTowers(projectId).collect { _towers.value = it } }
@@ -242,6 +265,38 @@ class ProjectWorkspaceViewModel(database: ChwAppDatabase) : ViewModel() {
     fun deleteRoom(id: Long) = mutate { projectId -> structure.deleteRoom(projectId, id) }
     fun deleteFcu(id: Long) = mutate { projectId -> structure.deleteUnitFcu(projectId, id) }
     fun deleteServiceEquipment(id: Long) = mutate { projectId -> structure.deleteServiceEquipment(projectId, id) }
+
+    fun generateDailyReport() {
+        val projectId = _selectedProjectId.value
+        if (projectId == null || projectId <= 0L) {
+            _error.value = "Select a project before generating a report"
+            return
+        }
+        if (_isGeneratingReport.value) return
+        viewModelScope.launch {
+            _isGeneratingReport.value = true
+            runCatching {
+                val today = LocalDate.now()
+                val zone = ZoneId.systemDefault()
+                val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
+                val nextStart = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                val generatedAt = System.currentTimeMillis()
+                val reportDate = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                val data = dashboardRepository.loadDailyReport(
+                    projectId, start, nextStart, reportDate, generatedAt
+                )
+                DailyPdfReportGenerator.generate(data, File(appContext.filesDir, "reports"))
+            }.onSuccess { file ->
+                if (_selectedProjectId.value == projectId) {
+                    _reportFilePath.value = file.absolutePath
+                    _error.value = null
+                }
+            }.onFailure { failure ->
+                _error.value = failure.message ?: "Could not generate the daily PDF report"
+            }
+            _isGeneratingReport.value = false
+        }
+    }
 
     fun dismissError() { _error.value = null }
 

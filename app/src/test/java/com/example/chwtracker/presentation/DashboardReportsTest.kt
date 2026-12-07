@@ -182,7 +182,6 @@ class DashboardReportsTest {
         val pdf = DailyPdfReportGenerator.generate(data, outputDirectory)
         assertTrue(pdf.isFile)
         assertTrue(pdf.length() > 500L)
-        assertEquals("%PDF-", pdf.inputStream().bufferedReader().use { it.readText().take(5) })
 
         val header = ByteArray(5)
         pdf.inputStream().use { input ->

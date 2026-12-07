@@ -119,6 +119,7 @@ class DashboardReportsTest {
             affectedEntityType = "PROJECT", affectedCode = "BETA",
             details = "Must never appear in Alpha report", timestampMillis = 1_900L
         ))
+        Unit // JUnit @Before methods must have a void JVM return type.
     }
 
     @After

@@ -17,6 +17,9 @@ internal fun canSubmitValvePackage(targetType: String, targetId: Long, fcus: Lis
     else -> false
 }
 
+internal fun canAssignWorkersToStage(workStatus: String): Boolean =
+    workStatus == "READY" || workStatus == "IN_PROGRESS"
+
 private data class WorkTargetOption(val type: String, val id: Long, val code: String, val label: String)
 
 @Composable
@@ -80,10 +83,7 @@ fun WorkStageScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 when (stage.workStatus) {
                                     "NOT_READY" -> TextButton(onClick = { onTransition(stage.id, "READY") }) { Text("Ready") }
-                                    "READY" -> {
-                                        TextButton(onClick = { onTransition(stage.id, "IN_PROGRESS") }) { Text("Start") }
-                                        TextButton(onClick = { assignmentStage = stage; selectedWorkerIds = emptySet() }) { Text("Assign") }
-                                    }
+                                    "READY" -> TextButton(onClick = { onTransition(stage.id, "IN_PROGRESS") }) { Text("Start") }
                                     "IN_PROGRESS" -> {
                                         TextButton(onClick = { onTransition(stage.id, "ON_HOLD") }) { Text("Hold") }
                                         TextButton(onClick = { onTransition(stage.id, "COMPLETED") }) { Text("Complete") }
@@ -124,9 +124,16 @@ fun WorkStageScreen(
         val today = LocalDate.now().toString()
         AlertDialog(
             onDismissRequest = { assignmentStage = null },
-            title = { Text("Assign • " + stage.targetCode) },
+            title = { Text("Assign workers") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("${stage.targetCode} • ${stage.stageTitle} (${stage.stageCode})",
+                        style = MaterialTheme.typography.titleSmall)
+                    Text("Date: $today • ${stage.workCategory}",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     Text("Select PRESENT workers. Workers assigned elsewhere can be moved here directly.")
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -57,6 +57,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun buildIdentityLabel(): String =
+    if (BuildConfig.BUILD_NUMBER == "LOCAL") "v${BuildConfig.VERSION_NAME} • #${BuildConfig.VERSION_CODE}"
+    else "Build ${BuildConfig.BUILD_NUMBER} • v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})"
+
 private data class Destination(val title: String, val icon: ImageVector)
 private val destinations = listOf(
     Destination("Dashboard", Icons.Default.Dashboard),
@@ -121,6 +125,9 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                             Text(activeProject?.projectName ?: "Select or create a project",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(buildIdentityLabel(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary)
                         }
                     },
                     actions = {

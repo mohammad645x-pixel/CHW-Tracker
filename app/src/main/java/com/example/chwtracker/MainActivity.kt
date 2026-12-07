@@ -23,6 +23,8 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.chwtracker.data.local.ChwAppDatabase
 import com.example.chwtracker.data.local.entity.*
 import com.example.chwtracker.presentation.DashboardScreen
+import com.example.chwtracker.presentation.BulkAssignmentDialog
+import com.example.chwtracker.presentation.MoveAssignmentDialog
 import com.example.chwtracker.presentation.DailyAttendanceSection
 import com.example.chwtracker.presentation.DailyReportScreen
 import com.example.chwtracker.presentation.ProjectWorkspaceViewModel
@@ -70,6 +72,8 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
     var selectedTab by remember { mutableIntStateOf(0) }
     var showProjectPicker by remember { mutableStateOf(false) }
     var showBulkWorkerDialog by remember { mutableStateOf(false) }
+    var showBulkAssignmentDialog by remember { mutableStateOf(false) }
+    var movingAssignment by remember { mutableStateOf<WorkerAssignmentEntity?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) }
     var editKind by remember { mutableStateOf<String?>(null) }
     var editId by remember { mutableLongStateOf(0L) }
@@ -97,6 +101,7 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
     val isGeneratingReport by workspace.isGeneratingReport.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val activeProject = projects.firstOrNull { it.id == selectedId }
+    val readyStages = workStages.filter { it.workStatus == "READY" }
 
     LaunchedEffect(projects, selectedId) {
         if (selectedId == null && projects.isNotEmpty()) workspace.selectProject(projects.first().id)
@@ -462,6 +467,25 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                 TextButton(onClick = { showProjectPicker = false; dialog = "project" }) { Text("New project") }
             }
         )
+    }
+
+    if (showBulkAssignmentDialog) {
+        BulkAssignmentDialog(workers = workers, attendance = attendance, readyStages = readyStages,
+            onDismiss = { showBulkAssignmentDialog = false },
+            onConfirm = { stage, ids ->
+                workspace.assignWorkersBulk(ids, stage.workCategory, stage.targetCode, stage.id, stage.stageTitle)
+                showBulkAssignmentDialog = false
+            })
+    }
+    if (movingAssignment != null) {
+        val assignment = movingAssignment!!
+        MoveAssignmentDialog(assignment = assignment, readyStages = readyStages,
+            workerName = workers.firstOrNull { it.id == assignment.workerId }?.fullName ?: "Worker",
+            onDismiss = { movingAssignment = null },
+            onConfirm = { stage ->
+                workspace.reassignWorker(assignment.workerId, stage.workCategory, stage.targetCode, stage.id, stage.stageTitle)
+                movingAssignment = null
+            })
     }
 
     val fields = when (dialog) {

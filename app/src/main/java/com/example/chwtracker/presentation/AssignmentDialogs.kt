@@ -72,9 +72,10 @@ fun MoveAssignmentDialog(
     onDismiss: () -> Unit,
     onConfirm: (WorkStageEntity) -> Unit
 ) {
-    var stageId by remember(readyStages) { mutableStateOf(readyStages.firstOrNull()?.id) }
+    val validStages = readyStages.filter { it.workCategory == assignment.workCategory }
+    var stageId by remember(validStages) { mutableStateOf(validStages.firstOrNull()?.id) }
     var expanded by remember { mutableStateOf(false) }
-    val stage = readyStages.firstOrNull { it.id == stageId }
+    val stage = validStages.firstOrNull { it.id == stageId }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Move worker") },
@@ -87,7 +88,7 @@ fun MoveAssignmentDialog(
                         Text(stage?.let { it.targetCode + " • " + it.stageTitle } ?: "Select destination")
                     }
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        readyStages.filter { it.workCategory == assignment.workCategory }.forEach { option ->
+                        validStages.forEach { option ->
                             DropdownMenuItem(text = { Text(option.targetCode + " • " + option.stageTitle) },
                                 onClick = { stageId = option.id; expanded = false })
                         }

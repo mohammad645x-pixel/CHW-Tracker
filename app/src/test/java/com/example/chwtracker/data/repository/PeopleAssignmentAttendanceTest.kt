@@ -93,6 +93,20 @@ class PeopleAssignmentAttendanceTest {
         assertEquals(0, people.copyYesterdayAssignments(projectA, "2026-12-06", today, 24L))
     }
 
+    @Test fun workerWithoutPresentAttendanceCannotBeAssignedOrCopied() = runBlocking {
+        var blocked = false
+        try {
+            people.assignWorkersBulk(projectA, listOf(workerA), null, "SERVICE", "GF-Z01",
+                readyStageA, "Valve Package", today, 25L)
+        } catch (_: IllegalArgumentException) { blocked = true }
+        assertTrue(blocked)
+
+        people.assignWorker(projectA, WorkerAssignmentEntity(projectId = projectA, workerId = workerA,
+            workCategory = "SERVICE", locationCode = "GF-Z01", assignedDateCode = "2026-12-06",
+            createdAtMillis = 26L), 26L)
+        assertEquals(0, people.copyYesterdayAssignments(projectA, "2026-12-06", today, 27L))
+    }
+
     @Test fun activeDuplicateIsBlockedAndExplicitMoveKeepsHistory() = runBlocking {
         attendance.markAllPresent(projectA, today, 30L)
         people.assignWorkersBulk(projectA, listOf(workerA), null, "SERVICE", "GF-Z01",

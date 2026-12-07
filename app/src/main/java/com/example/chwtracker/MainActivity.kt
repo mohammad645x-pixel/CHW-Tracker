@@ -205,6 +205,9 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                             ) { Text("Quick Add / Paste worker list") }
                         }
                         item {
+                            OutlinedButton(onClick = { showBulkAssignmentDialog = true }, enabled = selectedId != null && readyStages.isNotEmpty() && workers.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Assign multiple workers to READY task") }
+                        }
+                        item {
                             OutlinedButton(onClick = { dialog = "assignment" },
                                 enabled = selectedId != null && workers.isNotEmpty(),
                                 modifier = Modifier.fillMaxWidth()) { Text("Assign worker to location") }
@@ -240,10 +243,14 @@ private fun ChwTrackerApp(workspace: ProjectWorkspaceViewModel, onShareReport: (
                             DataCard(workerName, assignment.locationCode,
                                 assignment.workCategory + " • " + assignment.assignedDateCode + " • " + assignment.status,
                                 onEdit = { editKind = "assignment"; editId = assignment.id; editValues = listOf(assignment.workCategory, assignment.locationCode, assignment.assignedDateCode, assignment.status, assignment.notes) },
-                                onDelete = { pendingDelete = "assignment" to assignment.id })
+                                onDelete = { pendingDelete = "assignment" to assignment.id },
+                                onMove = { if (assignment.status == "ACTIVE") movingAssignment = assignment })
                         }
                     }
                     3 -> {
+                        item {
+                            OutlinedButton(onClick = { showBulkAssignmentDialog = true }, enabled = selectedId != null && readyStages.isNotEmpty() && workers.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Assign workers to a Unit / Equipment task") }
+                        }
                         item {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Units & structure", Modifier.weight(1f),
